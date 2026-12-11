@@ -1,108 +1,361 @@
-import { GAMES, EMBLEMS, CATS, LOGOS } from "./games.js";
+import { GAMES, CATS, loadGame } from "./games.js";
+import { TIERS, tierOf, ICONS, LOGO } from "./ui.js";
 import { findAnswer, pointsFor, prepGame, severalNames } from "./match.js";
 import { sfx, isSoundOn, setSoundOn } from "./sound.js";
+import { profile, setName, setPic, picFromFile, cleanName, cleanPic, initial, NAME_MAX } from "./profile.js";
+import { smoothScroll, toTop, rollNumbers, tilt, splitFlap } from "./fx.js";
+import { countVisit, countPlay, readStats, countAnswer, readAnswers, readCounts } from "./stats.js";
+import { blend, cleanRates } from "./rarity.js";
+import { loadSeen, clearSeen, markSeen, orderUnseen } from "./seen.js";
+import { shareResult } from "./share.js";
+import { teamsScreen, teamsBack, leaveTeams } from "./teams.js";
+import { PAGES } from "./pages.js";
 import { PROTOCOL, CODE_LEN, secureOK, newCode, cleanCode, validCode, roomSecrets, newIdentity, connect, bankId } from "./net.js";
 
 let G = GAMES.op;
 let QUESTIONS = G.questions;
 
 const TOTAL_Q = 9; // questions per game, drawn at random from the bank
-function pickOrder() { return shuffle(QUESTIONS.map((_, i) => i)).slice(0, TOTAL_Q); }
+// Only open questions: ones with 3+ right answers, so a rare answer always exists. Short ones only fill a gap.
+const MIN_ANSWERS = 5; // a question needs room for rare answers: fewer than five is never asked
+// Questions you have not played yet come first; when they run out, a new cycle starts.
+function pickOrder() {
+  const open = shuffle(QUESTIONS.map((_, i) => i)).filter(i => QUESTIONS[i].a.length >= MIN_ANSWERS);
+  const { order, reset } = orderUnseen(open, i => QUESTIONS[i].q, loadSeen(G.id), TOTAL_Q);
+  if (reset) clearSeen(G.id);
+  return order;
+}
+// ---------- Live rarity ----------
+// Each question's percents blend our estimate with what players on the site really picked
+// (see rarity.js). One snapshot per question is used for everyone in it, so scores agree.
+const LIVE = new Map(); // question text -> blended percents, once fetched
+const priorOf = Q => Q.a.map(a => a[2]);
+const ratesNow = Q => LIVE.get(Q.q) || priorOf(Q);
+function prefetchRates(Q) {
+  if (!Q || LIVE.has(Q.q)) return;
+  LIVE.set(Q.q, null);
+  readCounts(G.id, Q.q, Q.a.map(a => a[1])).then(c => { if (c) LIVE.set(Q.q, blend(priorOf(Q), c)); else LIVE.delete(Q.q); });
+}
 const TIME_LIMIT = 30;
 
 
 // ---------- Switching games ----------
-function selectGame(id) {
+async function selectGame(id) {
   const g = GAMES[id]; if (!g) return false;
+  await loadGame(id);
   G = g; QUESTIONS = g.questions; prepGame(g);
   applyTheme(id);
   return true;
 }
+// Each game is its own world: its scene behind everything, its colours and material on the panels (see style.css).
+const art = (id, small) => `img/bg/${id}${small ? "-sm" : ""}.jpg`;
+// Scenes that exist in real 4K (never upscaled): a 3840px file for big or sharp screens.
+const XL = new Set(["op", "hxh", "aot", "got", "hotd", "bb", "fb", "monster", "sopranos", "dexter", "dark", "aksk", "naruto", "jjk", "jojo", "bleach", "hp", "mcu", "dc", "re", "rdr", "tlou", "souls", "sh", "gow", "daily", "homealone"]);
+const artXL = id => XL.has(id) ? `img/bg/${id}-xl.jpg` : art(id);
 function applyTheme(id) {
   document.body.dataset.game = id;
   const g = GAMES[id];
-  document.getElementById("emblem").innerHTML = id === "hub" ? EMBLEMS.hub : `<span class="emblem-plate"><img src="${LOGOS[id]}" alt=""></span>`;
-  document.getElementById("brand").innerHTML = g ? `${esc(g.title)}<small>${esc(g.tagline)}</small>` : `تحدي الإجابة<small>اختر لعبتك، والإجابة الأندر تكسب</small>`;
-  document.title = g ? g.title : "تحدي الإجابة";
+  const back = document.getElementById("backdrop");
+  back.style.setProperty("--bg-lg", g ? `url("${new URL(art(id), document.baseURI)}")` : "none");
+  back.style.setProperty("--bg-xl", g ? `url("${new URL(artXL(id), document.baseURI)}")` : "none");
+  back.style.setProperty("--bg-sm", g ? `url("${new URL(art(id, true), document.baseURI)}")` : "none");
+  back.classList.toggle("on", !!g);
+  document.getElementById("emblem").innerHTML = LOGO;
+  document.getElementById("brand").innerHTML = g ? esc(g.name) : "";
+  document.title = g ? `${g.title} · ODDO` : "ODDO · أودو: الأندر يكسب";
+  showMe();
+}
+// Hub only: put a game's scene behind the game list while it is pointed at or focused.
+function showScene(id) {
+  const back = document.getElementById("backdrop");
+  back.style.setProperty("--bg-lg", `url("${new URL(art(id), document.baseURI)}")`);
+  back.style.setProperty("--bg-xl", `url("${new URL(artXL(id), document.baseURI)}")`);
+  back.style.setProperty("--bg-sm", `url("${new URL(art(id, true), document.baseURI)}")`);
+  back.classList.add("on");
+}
+// The profile button in the top bar.
+function avatar(p, cls = "avatar") {
+  return `<span class="${cls}">${p.pic ? `<img src="${p.pic}" alt="">` : esc(initial(p.name || "؟"))}</span>`;
+}
+function showMe() {
+  const me = profile(), b = document.getElementById("nav-me");
+  b.innerHTML = avatar(me);
+  b.setAttribute("aria-label", me.name ? `ملفك: ${me.name}` : "ملفك");
+  b.title = me.name ? `ملفك: ${me.name}` : "سوّ ملفك";
 }
 
+// The five tiers as a row of chips (or a ladder of bars on the game list).
+const tierChip = (t, label = t.name) => `<span class="chip" data-tier="${t.id}"><span class="dot"></span>${label}</span>`;
+const tierLegend = () => `<div class="legend"><span class="muted">مستويات الندرة:</span>${[...TIERS].reverse().map(t => tierChip(t)).join("")}</div>`;
+const numAr = n => n.toLocaleString("ar-SA-u-nu-latn");
+
+// The front door: pick a category first (anime, series, movies, games, sports, daily life, general), then a work inside it.
+const CAT_INFO = {
+  anime: { sub: "ون بيس، ناروتو، هجوم العمالقة وغيرها" },
+  series: { sub: "صراع العروش، بريكنغ باد، دارك وغيرها" },
+  movies: { sub: "هاري بوتر، مارفل، سيد الخواتم وغيرها" },
+  games: { sub: "ريزدنت إيفل، ريد ديد، غاد أوف وار وغيرها" },
+  sports: { sub: "كرة القدم: لاعبين وأندية وبطولات" },
+  daily: { sub: "جيعان وش تاكل؟ صحيت وش أول شي تسويه؟" },
+  general: { sub: "كلمات مرتبطة: كلمة وحدة وأنت تربط" },
+};
+let lastCat = null;
+// ":2": points became relative to each question in December 2026; older bests were on another scale.
+const bestKey = g => g.store + ":2";
+const bestOf = g => { try { return +localStorage.getItem(bestKey(g)) || 0; } catch { return 0; } };
 function hubScreen() {
-  stopTimer(); leaveOnline(); S = null; screen = "hub";
-  scrollTo(0, 0);
+  stopTimer(); leaveOnline(); leaveTeams(); S = null; screen = "hub"; lastCat = null;
+  toTop();
   applyTheme("hub"); hud.innerHTML = "";
-  const best = g => { try { return +localStorage.getItem(g.store) || 0; } catch { return 0; } };
-  const card = g => `
-        <button class="game-card" data-id="${g.id}" style="--c1:${g.colors[0]};--c2:${g.colors[1]}">
-          <span class="gc-logo"><img src="${LOGOS[g.id]}" alt="" loading="lazy"></span>
-          <b>${esc(g.name)}</b>
-          <span class="gc-meta">${g.questions.length} سؤال${best(g) ? ` · أفضل نتيجة ${best(g)}` : ""}</span>
-        </button>`;
+  const all = Object.values(GAMES);
+  const me = profile();
+  const tile = ([cat, label], i) => {
+    const list = all.filter(g => g.cat === cat);
+    const pics = list.slice(0, 3);
+    return `
+      <button class="cat-tile" data-cat="${cat}" style="--i:${i}" type="button">
+        <span class="ct-art n${pics.length}" aria-hidden="true">${pics.map(g => `<img src="img/bg/${g.id}-th.jpg" alt="" decoding="async">`).join("")}</span>
+        <span class="ct-body">
+          <span class="ct-name">${label}</span>
+          <span class="ct-sub">${CAT_INFO[cat]?.sub || ""}</span>
+          <span class="ct-count">${list.length === 1 ? "لعبة وحدة" : list.length === 2 ? "لعبتين" : `${list.length} ألعاب`}${ICONS.forward}</span>
+        </span>
+      </button>`;
+  };
   app.innerHTML = `
-  <section class="sheet pop">
-    <p class="eyebrow">اختر لعبتك</p>
-    <h1>تحدي الإجابة</h1>
-    <p class="muted">كل لعبة ٩ أسئلة، وكل سؤال له إجابات صحيحة كثيرة. كل ما كانت إجابتك أندر، أخذت نقاط أكثر. العب لحالك، أو أونلاين مع أصحابك.</p>
-    <div class="stats">
-      <span><b>${Object.values(GAMES).length}</b> ألعاب</span>
-      <span><b>${CATS.length}</b> فئات</span>
-      <span><b>${Object.values(GAMES).reduce((n, g) => n + g.questions.length, 0)}</b> سؤال</span>
+  <div class="hub">
+    <section class="hub-hero pop">
+      <h1><em>الأندر يكسب.</em></h1>
+      <p class="lead">جاوب بإجابة صحيحة ما يتذكرها أحد، وخذ نقاط أكثر.</p>
+      <button class="me-chip" id="hub-me" type="button">${avatar(me)}<span>${me.name ? `تلعب باسم <b>${esc(me.name)}</b>` : "سوّ ملفك: اسمك وصورتك"}</span>${ICONS.edit}</button>
+      ${installHTML()}
+    </section>
+    <button class="tm-entry" id="hub-teams" type="button">
+      <span class="tm-entry-icon" aria-hidden="true">${ICONS.users}</span>
+      <span class="tm-entry-body"><b>جَمعة: فرق على شاشة وحدة</b><span>من فريقين إلى أربعة. لوحة أقسام، سرقة، ووسائل مساعدة. اللعبة هي المقدّم.</span></span>
+      <span class="tm-entry-go">ابدأوا${ICONS.forward}</span>
+    </button>
+    <section class="cat">
+      <h2 class="cat-title">اختر القسم</h2>
+      <div class="cat-tiles">${CATS.map(tile).join("")}</div>
+    </section>
+    <section class="cat how">
+      <h2 class="cat-title">طريقة اللعب</h2>
+      <ol class="steps">
+        <li><b>اكتب إجابة وحدة</b><span>بالعربي أو الإنجليزي، والأخطاء الإملائية البسيطة مقبولة.</span></li>
+        <li><b>نقاطك = 100 − النسبة</b><span>إجابة اختارها 30٪ تعطيك 70، واللي اختارها 1٪ تعطيك 99. والنسب تتحدّث مع كل لاعب حسب اللي يجاوبونه فعلًا.</span></li>
+        <li><b>الغلط = صفر</b><span>والتخطي أو انتهاء الوقت كذلك.</span></li>
+      </ol>
+      ${tierLegend()}
+    </section>
+  </div>`;
+  app.querySelector("#hub-teams").onclick = () => openTeams();
+  app.querySelectorAll(".cat-tile").forEach(b => {
+    b.onclick = () => catScreen(b.dataset.cat);
+    const first = all.find(g => g.cat === b.dataset.cat);
+    const show = () => first && showScene(first.id);
+    b.addEventListener("pointerenter", show); b.addEventListener("focus", show);
+  });
+  app.querySelector("#hub-me").onclick = () => profileScreen(hubScreen);
+  bindInstall();
+  showScene(all[0].id);
+}
+
+// One category: its works, each with its own picture.
+function catScreen(cat) {
+  stopTimer(); leaveOnline(); S = null; screen = "cat"; lastCat = cat;
+  toTop();
+  applyTheme("hub"); hud.innerHTML = "";
+  const label = (CATS.find(c => c[0] === cat) || [, ""])[1];
+  const list = Object.values(GAMES).filter(g => g.cat === cat);
+  app.innerHTML = `
+  <div class="hub">
+    <section class="hub-hero cat-head pop">
+      <button class="link-btn" id="to-cats" type="button">${ICONS.back}<span>كل الأقسام</span></button>
+      <h1>${label}</h1>
+      <p class="lead">اختر العمل اللي تعرفه زين.</p>
+    </section>
+    <div class="games">${list.map((g, i) => `
+        <button class="game-card" data-id="${g.id}" style="--i:${i}">
+          <img class="gc-art" src="img/bg/${g.id}-th.jpg" alt="" decoding="async" loading="lazy">
+          <span class="gc-body">
+            <span class="gc-name">${esc(g.name)}</span>
+            <span class="gc-tags"><span class="gc-meta">${g.count} سؤال</span>${bestOf(g) ? `<span class="gc-best">أفضل نتيجة لك <b>${bestOf(g)}</b></span>` : ""}</span>
+          </span>
+        </button>`).join("")}</div>
+  </div>`;
+  app.querySelector("#to-cats").onclick = hubScreen;
+  // A count missing from counts.js (an older saved copy of it): count the bank itself.
+  list.filter(g => !g.count).forEach(async g => {
+    await loadGame(g.id);
+    g.count = g.questions.filter(q => q.a.length >= 5).length;
+    const el = app.querySelector(`.game-card[data-id="${g.id}"] .gc-meta`);
+    if (el) el.textContent = `${g.count} سؤال`;
+  });
+  app.querySelectorAll(".game-card[data-id]").forEach(b => {
+    b.onclick = async () => { await selectGame(b.dataset.id); home(); };
+    const show = () => showScene(b.dataset.id);
+    b.addEventListener("pointerenter", show); b.addEventListener("focus", show);
+  });
+  if (list[0]) showScene(list[0].id);
+}
+const backToList = () => catScreen(G.cat);
+// The plain pages (about, privacy), linked from the footer.
+function pageScreen(kind) {
+  const pg = PAGES[kind]; if (!pg) return hubScreen();
+  stopTimer(); leaveOnline(); leaveTeams(); S = null; screen = "page";
+  applyTheme("page"); hud.innerHTML = ""; toTop();
+  app.innerHTML = `<article class="sheet narrow page pop"><h1>${pg.title}</h1>${pg.body}
+    <div class="actions"><button class="link-btn" id="pg-home" type="button">الرئيسية</button></div></article>`;
+  app.querySelector("#pg-home").onclick = hubScreen;
+}
+document.querySelectorAll("[data-page]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); pageScreen(a.dataset.page); }));
+// Team mode lives in teams.js; it gets what it shares from here.
+function openTeams(opts = {}) {
+  stopTimer(); leaveOnline(); S = null;
+  teamsScreen({ app, hud, esc, applyTheme, toTop, hubScreen, tierOf, tierChip, ICONS, setScreen: s => { screen = s; } }, opts);
+}
+
+// How many came in and what they played (anonymous counts).
+async function statsScreen() {
+  stopTimer(); leaveOnline(); S = null; screen = "cat"; lastCat = null;
+  toTop();
+  applyTheme("hub"); hud.innerHTML = "";
+  app.innerHTML = `<section class="sheet narrow pop stats"><h2>الإحصائيات</h2><p class="lead" id="st-body">نجيب الأرقام…</p></section>`;
+  const games = Object.values(GAMES);
+  const st = await readStats(games.map(g => g.id));
+  if (screen !== "cat" || !app.querySelector(".stats")) return;
+  const rows = games.map(g => [g, st.per[g.id]]).sort((a, b) => b[1] - a[1]);
+  const top = Math.max(1, ...rows.map(r => r[1]));
+  app.querySelector(".stats").innerHTML = `
+    <h2>الإحصائيات</h2>
+    <div class="st-nums">
+      <div><b>${numAr(st.players)}</b><span>لاعب دخل الموقع</span></div>
+      <div><b>${numAr(st.visits)}</b><span>زيارة</span></div>
+      <div><b>${numAr(st.rounds)}</b><span>جولة انلعبت</span></div>
     </div>
-    ${CATS.map(([cat, label]) => `
-    <div class="cat">
-      <h2 class="cat-title">${label}</h2>
-      <div class="games">${Object.values(GAMES).filter(g => g.cat === cat).map(card).join("")}</div>
-    </div>`).join("")}
+    <h3>وش لعبوا</h3>
+    <ol class="st-list">${rows.map(([g, n]) => `<li><span class="st-name">${esc(g.name)}</span><span class="st-bar"><i style="width:${Math.round(n / top * 100)}%"></i></span><b>${numAr(n)}</b></li>`).join("")}</ol>
+    <p class="muted">أرقام مجهولة فقط: ما نحفظ أسماء ولا أي شي عن اللاعب.</p>
+    <div class="actions"><button class="link-btn" id="st-back" type="button">رجوع</button></div>`;
+  app.querySelector("#st-back").onclick = hubScreen;
+}
+
+// Ready-made pictures: the two best-known characters of each work (img/av/<game>-<n>.jpg).
+const AVATARS = {
+  op: ["لوفي", "زورو"], aot: ["إيرين", "ليفاي"], hxh: ["غون", "كيلوا"], naruto: ["ناروتو", "ساسكي"], jjk: ["غوجو", "إيتادوري"],
+  jojo: ["جوتارو", "ديو"], fma: ["إدوارد", "ألفونس"], berserk: ["غاتس", "غريفيث"], monster: ["تينما", "يوهان"],
+  got: ["جون سنو", "دينيريس"], hotd: ["راينيرا", "دايمون"], bb: ["والتر وايت", "جيسي"], office: ["مايكل سكوت", "دوايت"],
+  dexter: ["دكستر", "ديبرا"], sopranos: ["توني سوبرانو", "كريستوفر"], dark: ["يوناس", "مارثا"], aksk: ["دنك", "إيغ"],
+  fb: ["ميسي", "رونالدو"],
+};
+const avatarGrid = () => CATS.map(([cat, label]) => {
+  const ids = Object.keys(AVATARS).filter(id => GAMES[id]?.cat === cat);
+  if (!ids.length) return "";
+  return `<div class="av-group"><h3>${label}</h3><div class="av-row">${ids.flatMap(id => AVATARS[id].map((name, i) =>
+    `<button type="button" class="av-pick" data-src="img/av/${id}-${i + 1}.jpg" title="${esc(name)} · ${esc(GAMES[id].name)}" aria-label="${esc(name)} من ${esc(GAMES[id].name)}"><img src="img/av/${id}-${i + 1}.jpg" alt="" loading="lazy" decoding="async"><span>${esc(name)}</span></button>`)).join("")}</div></div>`;
+}).join("");
+
+// ---------- Profile: name and picture, on this device ----------
+let profileBack = null;
+function profileScreen(back) {
+  stopTimer(); screen = "profile"; profileBack = back;
+  toTop();
+  const me = profile();
+  let pic = me.pic;
+  app.innerHTML = `
+  <section class="sheet narrow pop">
+    <h2>ملفك</h2>
+    <p class="lead">اسمك وصورتك يطلعون على ورقة الفوز، وعند أصحابك في الأونلاين. محفوظين على هذا الجهاز بس.</p>
+    <div class="profile-edit">
+      <div class="pic-wrap">
+        <span class="avatar xl" id="pf-pic"></span>
+        <label class="btn ghost sm" for="pf-file">${ICONS.camera}<span>اختر صورة</span></label>
+        <input type="file" id="pf-file" accept="image/*" hidden>
+        <button class="link-btn sm" id="pf-clear" type="button">${ICONS.trash}<span>احذف الصورة</span></button>
+      </div>
+      <div class="field grow"><label for="pf-name">اسمك</label><input type="text" id="pf-name" maxlength="${NAME_MAX}" placeholder="مثلًا: ${esc(G.ph[0])}" value="${esc(me.name)}" autocomplete="nickname"></div>
+    </div>
+    <div class="av-picker">
+      <h3 class="av-title">أو اختر صورة جاهزة</h3>
+      ${avatarGrid()}
+    </div>
+    <div class="msg" id="pf-msg" aria-live="polite"></div>
+    <div class="actions"><button class="link-btn" id="pf-back" type="button">رجوع</button><button class="btn lg" id="pf-save" type="button">احفظ</button></div>
   </section>`;
-  app.querySelectorAll(".game-card[data-id]").forEach(b => b.onclick = () => { selectGame(b.dataset.id); home(); });
+  const msg = app.querySelector("#pf-msg"), nameIn = app.querySelector("#pf-name");
+  const draw = () => {
+    app.querySelector("#pf-pic").innerHTML = pic ? `<img src="${pic}" alt="">` : esc(initial(nameIn.value || "؟"));
+    app.querySelector("#pf-clear").hidden = !pic;
+  };
+  draw();
+  nameIn.oninput = () => { if (!pic) draw(); };
+  app.querySelector("#pf-file").onchange = async e => {
+    const f = e.target.files?.[0]; if (!f) return;
+    msg.textContent = "";
+    try { pic = await picFromFile(f); draw(); }
+    catch { msg.textContent = "ما قدرنا نقرأ هالصورة. جرّب صورة ثانية (JPG أو PNG)."; }
+  };
+  app.querySelector("#pf-clear").onclick = () => { pic = ""; draw(); };
+  app.querySelectorAll(".av-pick").forEach(b => b.onclick = async () => {
+    msg.textContent = "";
+    try { pic = await picFromFile(await (await fetch(b.dataset.src)).blob()); draw(); }
+    catch { msg.textContent = "ما قدرنا نحمّل الصورة. جرّب مرة ثانية."; return; }
+    app.querySelectorAll(".av-pick").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+  });
+  app.querySelector("#pf-back").onclick = back;
+  app.querySelector("#pf-save").onclick = () => {
+    setName(nameIn.value); setPic(pic);
+    setup.names[0] = profile().name;
+    showMe(); back();
+  };
 }
 
 // ---------- State ----------
 let S = null;
-let setup = { mode: "solo", names: ["", ""], timer: true };
+let setup = { mode: "solo", names: [profile().name, ""], timer: true };
 let tick = null;
 
 function shuffle(arr) { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
-function bestSolo() { try { return +localStorage.getItem(G.store) || 0; } catch { return 0; } }
-function saveBest(v) { try { if (v > bestSolo()) localStorage.setItem(G.store, String(v)); } catch {} }
+function bestSolo() { return bestOf(G); }
+function saveBest(v) { try { if (v > bestSolo()) localStorage.setItem(bestKey(G), String(v)); } catch {} }
 
 const app = document.getElementById("app");
 const hud = document.getElementById("hud");
 
 function renderHud() {
-  if (!S) { const b = bestSolo(); hud.innerHTML = b ? `<span class="pill">أفضل نتيجة فردية: <b>${b}</b></span>` : ""; return; }
-  hud.innerHTML = S.players.map(p => `<span class="pill">${esc(p.name)}: <b>${p.score}</b></span>`).join("");
+  const pill = (label, n, me) => `<span class="pill${me ? " me" : ""}">${label}<span class="sr">: </span><b>${n}</b></span>`;
+  if (!S) { const b = bestSolo(); hud.innerHTML = b ? pill("أفضل نتيجة", b) : ""; return; }
+  hud.innerHTML = S.players.map((p, i) => pill(esc(p.name), p.score, i === 0 && (!S.vs || S.online))).join("");
 }
 
 // ---------- Screens ----------
 function home() {
   stopTimer(); leaveOnline(); S = null; applyTheme(G.id); renderHud(); screen = "home";
-  scrollTo(0, 0);
-  const vs = setup.mode === "vs";
+  toTop();
   const online = setup.mode === "online";
+  const me = profile();
   app.innerHTML = `
-  <section class="sheet pop">
-    <p class="eyebrow">٩ أسئلة عشوائية من ${QUESTIONS.length} · إجابات كثيرة صحيحة</p>
-    <div class="hero"><span class="don" aria-hidden="true">${G.sfx}</span><h1>${G.hero}</h1></div>
-    <p class="muted">كل سؤال له إجابات صحيحة كثيرة، لكن مو كلها بنفس القيمة. الإجابة اللي يقولها الكل تجيب نقاط قليلة، والإجابة النادرة اللي قليل يتذكرها تجيب نقاط كثيرة.</p>
-    <ul class="rules">
-      <li>نقاطك = ١٠٠ ناقص نسبة اختيار الإجابة. إجابة نسبتها ٣٠٪ تعطيك ٧٠، ونسبتها ١٪ تعطيك ٩٩.</li>
-      <li>الإجابة الغلط أو انتهاء الوقت = صفر.</li>
-      <li>تقدر تكتب بالعربي أو الإنجليزي، والأخطاء الإملائية البسيطة مقبولة.</li>
-    </ul>
-    <div class="modes" role="group" aria-label="طريقة اللعب">
-      <button class="mode" id="m-solo" aria-pressed="${!vs && !online}"><b>لحالي</b><span>حاول تكسر أفضل نتيجة لك</span></button>
-      <button class="mode" id="m-on" aria-pressed="${online}" ${db ? "" : "disabled"}><b>أونلاين ضد صديق</b><span>${db ? "كل واحد من جهازه ومتصفحه، برمز غرفة" : secureOK ? "ما قدرنا نحمّل أداة الاتصال. تأكد من الإنترنت وحدّث الصفحة." : "اللعب أونلاين يشتغل لما تفتح الموقع من رابط https."}</span></button>
+  <section class="sheet home pop">
+    <div class="home-head">
+      <h1>${G.hero}</h1>
     </div>
-    <div class="names">
-      <div class="field"><label for="n1">${vs ? "اسم اللاعب الأول" : "اسمك"}</label><input type="text" id="n1" maxlength="18" placeholder="مثلًا: ${G.ph[0]}" value="${esc(setup.names[0])}"></div>
-      ${vs ? `<div class="field"><label for="n2">اسم اللاعب الثاني</label><input type="text" id="n2" maxlength="18" placeholder="مثلًا: زورو" value="${esc(setup.names[1])}"></div>` : ""}
+    <div class="setup">
+      <div class="modes" role="group" aria-label="طريقة اللعب">
+        <button class="mode" id="m-solo" aria-pressed="${!online}">${ICONS.user}<span><b>لحالي</b><span>اكسر أفضل نتيجة لك</span></span></button>
+        <button class="mode" id="m-on" aria-pressed="${online}" ${db ? "" : "disabled"}>${ICONS.users}<span><b>أونلاين</b><span>${db ? "مع أصحابك، برمز غرفة" : secureOK ? "ما قدرنا نحمّل أداة الاتصال. حدّث الصفحة." : "يشتغل من رابط https فقط."}</span></span></button>
+      </div>
+      <div class="setup-row">
+        <button class="me-chip" id="home-me" type="button">${avatar(me)}<span>${me.name ? `تلعب باسم <b>${esc(me.name)}</b>` : "سوّ ملفك: اسمك وصورتك"}</span>${ICONS.edit}</button>
+        <label class="switch">${ICONS.clock}<span class="grow">مؤقت ${TIME_LIMIT} ثانية لكل سؤال</span><input type="checkbox" id="tmr" ${setup.timer ? "checked" : ""}><span class="track"></span></label>
+      </div>
     </div>
-    <label class="check"><input type="checkbox" id="tmr" ${setup.timer ? "checked" : ""}> مؤقت ${TIME_LIMIT} ثانية لكل إجابة</label>
-    <div class="row end"><button class="btn ghost" id="to-hub">كل الألعاب</button><button class="btn" id="go">${G.start}</button></div>
+    <div class="actions"><button class="link-btn" id="to-hub">ألعاب القسم</button><button class="btn lg" id="go">${G.start}${ICONS.forward}</button></div>
   </section>`;
-  app.querySelector("#to-hub").onclick = hubScreen;
-  const keep = () => { setup.names[0] = app.querySelector("#n1").value; const n2 = app.querySelector("#n2"); if (n2) setup.names[1] = n2.value; setup.timer = app.querySelector("#tmr").checked; };
+  app.querySelector("#to-hub").onclick = backToList;
+  const keep = () => { setup.timer = app.querySelector("#tmr").checked; };
+  app.querySelector("#home-me").onclick = () => { keep(); profileScreen(home); };
   app.querySelector("#m-solo").onclick = () => { keep(); setup.mode = "solo"; home(); };
   app.querySelector("#m-on").onclick = () => { keep(); setup.mode = "online"; home(); };
   app.querySelector("#go").onclick = () => { keep(); if (setup.mode === "online") onlineScreen(); else start(); };
@@ -115,9 +368,11 @@ function home() {
 // Messages are encrypted and signed (see net.js).
 let db = typeof globalThis.mqtt !== "undefined" && secureOK; // online play needs the messaging library and https
 let screen = "home";
+let installEvt = null; // the browser's install prompt, when it offers one
 const MAX_PLAYERS = 5;
 const BEAT = 3000;          // host re-sends the room, players ping, this often
-const GONE_AFTER = 20000;   // silence longer than this = that player (or the host) left
+const GONE_AFTER = 60000;   // silence longer than this = that player (or the host) left. Long on purpose: a phone
+                            // that locks its screen or switches apps goes quiet for a while, then comes back.
 const GRACE = 3000;         // extra time the host allows for an answer to arrive
 const REVEAL_WAIT = 25000;  // with the timer on, the next question opens this long after the results at the latest
 
@@ -137,28 +392,31 @@ function onlineScreen(err = "") {
   screen = "online-setup";
   const name = setup.names[0].trim();
   app.innerHTML = `
-  <section class="sheet pop">
-    <p class="eyebrow">${esc(G.name)} · أونلاين من ٢ إلى ${MAX_PLAYERS} لاعبين</p>
-    <h2>أنشئ غرفة أو ادخل غرفة صديقك</h2>
-    <div class="field"><label for="on-name">اسمك</label><input type="text" id="on-name" maxlength="18" placeholder="مثلًا: ${G.ph[0]}" value="${esc(name)}"></div>
+  <section class="sheet narrow pop">
+    <div class="stack">
+      <h2>أنشئ غرفة، أو ادخل غرفة صديقك</h2>
+      <p class="lead">أونلاين من 2 إلى ${MAX_PLAYERS} لاعبين. اسمك وصورتك يطلعون عند الكل.</p>
+    </div>
+    <div class="name-row">${avatar(profile())}<div class="field grow"><label for="on-name">اسمك</label><input type="text" id="on-name" maxlength="${NAME_MAX}" placeholder="مثلًا: ${G.ph[0]}" value="${esc(name)}" autocomplete="nickname"></div></div>
     <div class="split">
       <div class="box">
         <h3>غرفة جديدة</h3>
-        <p class="muted">يطلع لك رمز من ${CODE_LEN} حروف، ترسله لأصحابك (لين ${MAX_PLAYERS - 1} لاعبين معك). خلّ الصفحة مفتوحة لين تخلصون.</p>
-        <label class="check"><input type="checkbox" id="on-tmr" ${setup.timer ? "checked" : ""}> مؤقت ${TIME_LIMIT} ثانية</label>
+        <p class="muted">يطلع لك رمز من ${CODE_LEN} حروف ترسله لأصحابك (لين ${MAX_PLAYERS - 1} لاعبين معك). خلّ الصفحة مفتوحة لين تخلصون.</p>
+        <label class="switch">${ICONS.clock}<span style="flex:1">مؤقت ${TIME_LIMIT} ثانية</span><input type="checkbox" id="on-tmr" ${setup.timer ? "checked" : ""}><span class="track"></span></label>
         <button class="btn" id="on-create">أنشئ غرفة</button>
       </div>
       <div class="box">
         <h3>عندي رمز</h3>
+        <p class="muted">اكتب الرمز اللي وصلك من صاحب الغرفة.</p>
         <input type="text" id="on-code" class="code-input" maxlength="${CODE_LEN + 2}" placeholder="${"ABC234".slice(0, CODE_LEN)}" aria-label="رمز الغرفة" autocomplete="off" autocapitalize="characters" spellcheck="false">
         <button class="btn" id="on-join">ادخل الغرفة</button>
       </div>
     </div>
     <div class="msg" id="on-msg" aria-live="polite">${esc(err)}</div>
-    <div class="row end"><button class="btn ghost" id="on-back">رجوع</button></div>
+    <div class="actions"><button class="link-btn" id="on-back">رجوع</button></div>
   </section>`;
   const msg = app.querySelector("#on-msg");
-  const getName = () => { const n = app.querySelector("#on-name").value.trim(); setup.names[0] = n; return n; };
+  const getName = () => { const n = cleanName(app.querySelector("#on-name").value); setup.names[0] = n; if (n) { setName(n); showMe(); } return n; };
   const busy = on => app.querySelectorAll(".btn").forEach(b => b.disabled = on);
   app.querySelector("#on-back").onclick = home;
   app.querySelector("#on-create").onclick = () => {
@@ -179,12 +437,13 @@ function onlineScreen(err = "") {
 // Room = the shared truth. The host owns it and sends a full copy to everyone on every change.
 // { v, bank, game, round, phase: "lobby"|"play"|"done", timer, players: [{id,name,left}], roster: [ids playing this round],
 //   r: question number now, stage: "ask"|"reveal", order: question indexes up to r (never ahead), left: ms left to answer,
-//   ready: [ids done reading the results], answers: {id: {r0: {idx, pts, text, timedOut}}} }
+//   ready: [ids done reading the results], answers: {id: {r0: {idx, pts, text, timedOut}}},
+//   rates: {r0: [percent per answer]} (the host fixes each question's percents once, so everyone scores alike) }
 function makeState(code, isHost) {
   S = {
-    vs: true, timer: setup.timer, players: [], order: [], qi: 0, turn: 0, answers: [], history: [],
+    vs: true, timer: setup.timer, players: [], order: [], qi: 0, turn: 0, answers: [], history: [], rates: [],
     online: { code, isHost, me: null, hostId: null, room: null, round: -1, net: null, timers: [], lastSeen: new Map(), joined: false, lastRoom: 0,
-      slowTimer: null, closing: false, hostGone: false, pending: null, ready: null, shown: "", askEnds: 0 },
+      slowTimer: null, closing: false, hostGone: false, pending: null, ready: null, shown: "", askEnds: 0, pics: {}, beats: 0 },
   };
   return S.online;
 }
@@ -206,6 +465,7 @@ async function hostRoom(name) {
   try { await prepareRoom(O); } catch { if (S?.online === O) fail("متصفحك ما يدعم اللعب أونلاين. جرّب متصفح ثاني."); return; }
   if (S?.online !== O) return;
   O.hostId = O.me;
+  O.pics[O.me] = profile().pic;
   O.room = { v: PROTOCOL, bank: bankId(QUESTIONS), game: G.id, round: 0, phase: "lobby", timer: setup.timer, players: [{ id: O.me, name, left: false }],
     roster: [], r: 0, stage: "ask", order: [], left: 0, ready: [], answers: {} };
   O.net = connect({ ...O.secrets, ident: O.ident, listen: "up", onMsg: (from, m) => { if (S?.online === O) hostOnMsg(from, m); }, onReady: () => {
@@ -216,6 +476,7 @@ async function hostRoom(name) {
       const now = Date.now();
       for (const p of O.room.players) if (p.id !== O.me && !p.left && now - (O.lastSeen.get(p.id) || 0) > GONE_AFTER) hostDrop(p.id);
       hostBroadcast();
+      if (++O.beats % 5 === 0) hostSendPics();
     }, BEAT));
     O.timers.push(setInterval(hostClock, 500));
   } });
@@ -227,11 +488,25 @@ function hostOnMsg(from, m) {
   const p = R.players.find(x => x.id === from);
   if (m.t === "hello") {
     if (p && !p.left) return hostBroadcast(); // they missed the room: send it again
+    const name0 = cleanName(m.name) || "لاعب";
+    // Back after a lost connection (same page): their place and points are still here.
+    if (p) { p.left = false; p.name = name0; O.pics[from] = cleanPic(m.pic); hostChanged(); return; }
+    // Back after reloading the page (a new id), mid-round: take over the dropped player with the same name.
+    const old = R.phase === "play" && R.players.find(x => x.id !== O.me && x.name === name0 && (x.left || Date.now() - (O.lastSeen.get(x.id) || 0) > 4000));
+    if (old) {
+      const was = old.id;
+      old.id = from; old.left = false;
+      if (R.answers[was]) { R.answers[from] = R.answers[was]; delete R.answers[was]; }
+      R.roster = R.roster.map(id => id === was ? from : id); R.ready = R.ready.map(id => id === was ? from : id);
+      O.pics[from] = cleanPic(m.pic) || O.pics[was] || "";
+      hostChanged(); hostSendPics(); return;
+    }
     if (R.phase === "play") return O.net.send("down", { t: "reject", to: from, why: "started" });
     if (activePlayers(R).length >= MAX_PLAYERS) return O.net.send("down", { t: "reject", to: from, why: "full" });
-    const name = String(m.name ?? "").trim().slice(0, 18) || "لاعب";
+    const name = cleanName(m.name) || "لاعب";
     if (p) { p.name = name; p.left = false; } else R.players.push({ id: from, name, left: false });
-    hostChanged();
+    O.pics[from] = cleanPic(m.pic);
+    hostChanged(); hostSendPics();
   } else if (m.t === "answer") hostTakeAnswer(from, m);
   else if (m.t === "ready") hostTakeReady(from, m);
   else if (m.t === "bye") hostDrop(from);
@@ -246,7 +521,8 @@ function hostTakeAnswer(id, m) {
   const late = R.timer && Date.now() > O.deadline;
   const text = late ? "" : String(m.text ?? "").trim().slice(0, 60);
   const Q = QUESTIONS[O.fullOrder[R.r]], idx = text ? findAnswer(Q, text) : -1;
-  mine["r" + R.r] = { idx, pts: idx >= 0 ? pointsFor(Q.a[idx][2]) : 0, text, timedOut: late || !!m.timedOut };
+  const rates = (R.rates ||= {})["r" + R.r] ||= ratesNow(Q);
+  mine["r" + R.r] = { idx, pts: idx >= 0 ? pointsFor(rates[idx], rates) : 0, text, timedOut: late || !!m.timedOut };
   if (allAnswered(R, R.r)) hostCloseQuestion();
   hostChanged();
 }
@@ -262,6 +538,7 @@ function hostTakeReady(id, m) {
 function hostCloseQuestion() {
   const O = S.online, R = O.room;
   for (const id of R.roster) if (!ansOf(R.answers[id], R.r)) (R.answers[id] ||= {})["r" + R.r] = { idx: -1, pts: 0, text: "", timedOut: true };
+  (R.rates ||= {})["r" + R.r] ||= ratesNow(QUESTIONS[O.fullOrder[R.r]]);
   R.stage = "reveal"; R.ready = []; O.revealAt = Date.now();
 }
 
@@ -269,6 +546,7 @@ function hostNextQuestion() {
   const O = S.online, R = O.room;
   if (R.r >= TOTAL_Q - 1) { R.phase = "done"; return; }
   R.r++; R.stage = "ask"; R.ready = []; R.order = O.fullOrder.slice(0, R.r + 1);
+  prefetchRates(QUESTIONS[O.fullOrder[R.r]]);
   O.deadline = Date.now() + TIME_LIMIT * 1000 + GRACE;
 }
 
@@ -299,16 +577,24 @@ function hostBroadcast() {
 }
 
 function hostChanged() { hostBroadcast(); applyRoom(); }
+// Pictures go in their own message (only when someone joins, and now and then), not in every room update.
+function hostSendPics() {
+  const O = S.online, ids = new Set(O.room.players.map(p => p.id)), pics = {};
+  for (const [id, pic] of Object.entries(O.pics)) if (pic && ids.has(id)) pics[id] = pic;
+  O.net?.send("down", { t: "pics", pics });
+}
 
 function hostStartRound() {
   const O = S.online, R = O.room, now = Date.now();
   // anyone silent for a few seconds closed their page without saying bye
-  R.players.forEach(p => { if (p.id !== O.me && now - (O.lastSeen.get(p.id) || 0) > 8000) p.left = true; });
+  R.players.forEach(p => { if (p.id !== O.me && now - (O.lastSeen.get(p.id) || 0) > 30000) p.left = true; });
   R.players = activePlayers(R);
   if (R.players.length < 2) return;
   O.fullOrder = pickOrder();
+  countPlay(G.id);
   R.round++; R.phase = "play"; R.r = 0; R.stage = "ask"; R.order = O.fullOrder.slice(0, 1);
-  R.roster = R.players.map(p => p.id); R.answers = {}; R.ready = [];
+  R.roster = R.players.map(p => p.id); R.answers = {}; R.ready = []; R.rates = {};
+  prefetchRates(QUESTIONS[O.fullOrder[0]]);
   O.deadline = now + TIME_LIMIT * 1000 + GRACE;
   hostChanged();
 }
@@ -319,7 +605,8 @@ async function joinRoom(code, name) {
   O.slowTimer = setTimeout(() => { if (!O.joined && S?.online === O) fail("ما لقينا غرفة بهالرمز. تأكد منه، وتأكد إن صاحب الغرفة فاتح الصفحة وإن الكل محدّث الصفحة."); }, 15000);
   try { await prepareRoom(O); } catch { if (S?.online === O) fail("متصفحك ما يدعم اللعب أونلاين. جرّب متصفح ثاني."); return; }
   if (S?.online !== O) return;
-  const hello = () => O.net?.send("up", { t: "hello", name });
+  const hello = () => O.net?.send("up", { t: "hello", name, pic: profile().pic });
+  O.hello = hello;
   O.net = connect({ ...O.secrets, ident: O.ident, listen: "down", onMsg: (from, m) => { if (S?.online === O) guestOnMsg(from, m); }, onReady: () => {
     if (S?.online !== O) return;
     hello();
@@ -347,14 +634,30 @@ function guestOnMsg(from, m) {
   if (O.hostId && from !== O.hostId) return; // only listen to the host we joined
   if (m.t === "reject" && m.to === O.me) return fail(m.why === "full" ? `الغرفة مليانة (${MAX_PLAYERS} لاعبين).` : "الجولة بادية. انتظر لين تخلص وادخل بالرمز مرة ثانية.");
   if (m.t === "closed" && O.hostId) return hostLeft();
+  if (m.t === "pics" && O.hostId && m.pics && typeof m.pics === "object") {
+    O.pics = {};
+    for (const [id, pic] of Object.entries(m.pics).slice(0, 20)) { const ok = cleanPic(pic); if (ok) O.pics[String(id).slice(0, 40)] = ok; }
+    syncPlayers();
+    if (screen === "lobby") lobby(); else if (screen === "finish") finishPics();
+    return;
+  }
   if (m.t !== "room" || !m.room || typeof m.room !== "object") return;
   if (!O.hostId && !(Array.isArray(m.room.players) && m.room.players.some(p => p?.id === O.me && !p.left))) return; // not let in yet
   if (m.room.v !== PROTOCOL) return fail("نسخة اللعبة عند صاحب الغرفة مختلفة. خلّوا الكل يحدّث الصفحة.");
-  if (m.room.game !== G.id && GAMES[m.room.game]) selectGame(m.room.game);
+  if (m.room.game !== G.id && GAMES[m.room.game]) {
+    // the host's game: switch to it (loading its bank), then read this message again (the host re-sends the room anyway)
+    selectGame(m.room.game).then(ok => ok && S?.online === O && guestOnMsg(from, m));
+    return;
+  }
   if (m.room.bank !== bankId(QUESTIONS)) return fail("نسخة اللعبة عند صاحب الغرفة مختلفة. خلّوا الكل يحدّث الصفحة.");
   const R = cleanRoom(m.room);
   if (!R) return;
-  if (!R.players.some(p => p.id === O.me && !p.left)) return fail("انقطع اتصالك بالغرفة. ادخل بالرمز مرة ثانية.");
+  if (!R.players.some(p => p.id === O.me && !p.left)) {
+    // The host dropped us while we were away: say hello again; it puts us back. Give up only if it keeps not.
+    if ((O.rejoins = (O.rejoins || 0) + 1) > 8) return fail("انقطع اتصالك بالغرفة. ادخل بالرمز مرة ثانية باسمك نفسه، وترجع بنقاطك.");
+    O.hello?.(); return;
+  }
+  O.rejoins = 0;
   O.hostId = from;
   O.joined = true;
   O.lastRoom = Date.now();
@@ -373,8 +676,10 @@ function cleanRoom(R) {
   if (!phase || !stage || !int(R.round, 0, 1e6) || !int(R.r, 0, TOTAL_Q - 1)) return null;
   const order = R.order.slice(0, TOTAL_Q);
   if (!order.every(i => int(i, 0, QUESTIONS.length - 1)) || (phase !== "lobby" && order.length !== R.r + 1)) return null;
-  const players = R.players.slice(0, 20).map(p => ({ id: String(p?.id ?? "").slice(0, 40), name: String(p?.name ?? "لاعب").slice(0, 18), left: !!p?.left }));
+  const players = R.players.slice(0, 20).map(p => ({ id: String(p?.id ?? "").slice(0, 40), name: cleanName(p?.name) || "لاعب", left: !!p?.left }));
   const roster = R.roster.slice(0, MAX_PLAYERS).map(String);
+  const rates = {};
+  order.forEach((qIdx, r) => { const Q = QUESTIONS[qIdx], v = cleanRates(R.rates?.["r" + r], Q.a.length); if (v) rates["r" + r] = v; });
   const answers = {};
   if (R.answers && typeof R.answers === "object") for (const id of roster) {
     const src = R.answers[id];
@@ -383,12 +688,12 @@ function cleanRoom(R) {
     order.forEach((qIdx, r) => {
       const a = src["r" + r]; if (!a || typeof a !== "object") return;
       const Q = QUESTIONS[qIdx], idx = int(a.idx, 0, Q.a.length - 1) ? a.idx : -1;
-      d["r" + r] = { idx, pts: idx >= 0 ? pointsFor(Q.a[idx][2]) : 0, text: String(a.text ?? "").slice(0, 60), timedOut: !!a.timedOut };
+      d["r" + r] = { idx, pts: idx >= 0 ? pointsFor((rates["r" + r] || priorOf(Q))[idx], rates["r" + r] || priorOf(Q)) : 0, text: String(a.text ?? "").slice(0, 60), timedOut: !!a.timedOut };
     });
     answers[id] = d;
   }
   return { round: R.round, phase, stage, r: R.r, game: G.id, order, timer: !!R.timer, left: int(R.left, 0, 600000) ? R.left : 0,
-    players, roster, ready: R.ready.slice(0, MAX_PLAYERS).map(String), answers };
+    players, roster, ready: R.ready.slice(0, MAX_PLAYERS).map(String), answers, rates };
 }
 
 // ----- both sides -----
@@ -401,7 +706,7 @@ function syncPlayers() {
   S.players = ordered.map(id => {
     const p = R.players.find(x => x.id === id);
     const score = inMyRound() ? Object.values(R.answers[id] || {}).reduce((s, a) => s + (a.pts || 0), 0) : 0;
-    return { id, name: p?.name || "لاعب", score, left: !!p?.left };
+    return { id, name: p?.name || "لاعب", pic: O.pics[id] || "", score, left: !!p?.left };
   });
   renderHud();
 }
@@ -410,7 +715,7 @@ function syncPlayers() {
 function applyRoom() {
   const O = S.online, R = O.room;
   if (!R) return;
-  if (R.phase !== "lobby" && R.roster.includes(O.me) && R.round !== O.round) { O.round = R.round; O.shown = ""; S.history = []; }
+  if (R.phase !== "lobby" && R.roster.includes(O.me) && R.round !== O.round) { O.round = R.round; O.shown = ""; S.history = []; S.rates = []; }
   syncPlayers();
   if (!inMyRound()) { lobby(); return; }
   S.order = R.order; S.timer = R.timer; S.qi = R.r;
@@ -427,28 +732,38 @@ function applyRoom() {
   }
 }
 
+const flapped = new Set(); // room codes already flipped in: a re-drawn lobby shows them still
 function lobby() {
   stopTimer(); screen = "lobby";
   const O = S.online, R = O.room;
   const ps = activePlayers(R);
   const between = R.phase !== "lobby";
   app.innerHTML = `
-  <section class="sheet pop">
-    <p class="eyebrow">${esc(G.name)} · غرفة أونلاين · ${ps.length} من ${MAX_PLAYERS} لاعبين</p>
-    <h2>${O.isHost ? "أرسل هالرمز لأصحابك" : R.phase === "play" ? "دخلت الغرفة، والجولة الحالية شغالة" : "دخلت الغرفة"}</h2>
-    <div class="code" aria-label="رمز الغرفة" dir="ltr">${esc(O.code)}</div>
-    <p class="muted">${O.isHost ? `كل واحد يفتح نفس رابط اللعبة، يختار «أونلاين» ثم «عندي رمز» ويكتب الرمز. يمديك تلعب مع ${MAX_PLAYERS - 1} لاعبين بالكثير.` : between ? "تدخل معهم من الجولة الجاية أول ما يبدأها صاحب الغرفة." : "ننتظر صاحب الغرفة يبدأ اللعبة."}</p>
+  <section class="sheet narrow pop">
+    <div class="stack">
+      <h2>${O.isHost ? "أرسل هالرمز لأصحابك" : R.phase === "play" ? "دخلت الغرفة، والجولة الحالية شغالة" : "دخلت الغرفة"}</h2>
+      <p class="lead">غرفة ${esc(G.name)} · ${ps.length} من ${MAX_PLAYERS} لاعبين</p>
+    </div>
+    <div class="code-wrap"><div class="code" aria-label="رمز الغرفة" dir="ltr">${esc(O.code)}</div><button class="icon-btn copy" id="lb-copy" type="button" aria-label="انسخ الرمز" title="انسخ الرمز">${ICONS.copy}</button></div>
+    <p class="muted">${O.isHost ? `كل واحد يفتح نفس رابط اللعبة، يختار «أونلاين» ثم «عندي رمز» ويكتب الرمز.` : between ? "تدخل معهم من الجولة الجاية أول ما يبدأها صاحب الغرفة." : "ننتظر صاحب الغرفة يبدأ اللعبة."}</p>
     <ul class="plist">
-      ${ps.map(p => `<li><span>${esc(p.name)}</span><span class="muted">${p.id === O.me ? "أنت" : p.id === O.hostId ? "صاحب الغرفة" : "جاهز"}</span></li>`).join("")}
-      ${ps.length < MAX_PLAYERS ? `<li><span class="muted"><span class="spin"></span>ننتظر لاعبين ثانيين…</span></li>` : ""}
+      ${ps.map(p => `<li>${avatar({ name: p.name, pic: O.pics[p.id] || "" })}<span class="grow">${esc(p.name)}</span><small>${p.id === O.me ? "أنت" : p.id === O.hostId ? "صاحب الغرفة" : "جاهز"}</small></li>`).join("")}
+      ${ps.length < MAX_PLAYERS ? `<li class="wait"><span class="spin"></span>ننتظر لاعبين ثانيين…</li>` : ""}
     </ul>
     <div class="msg" id="lobby-msg" aria-live="polite">${O.isHost && ps.length < 2 ? "تحتاج لاعب واحد على الأقل معك عشان تبدأ." : ""}</div>
-    <div class="row end">
-      <button class="btn ghost" id="lb-back">اطلع من الغرفة</button>
-      ${O.isHost ? `<button class="btn" id="lb-start" ${ps.length < 2 ? "disabled" : ""}>ابدأ اللعبة (${ps.length} لاعبين)</button>` : ""}
+    <div class="actions">
+      <button class="link-btn" id="lb-back">اطلع من الغرفة</button>
+      ${O.isHost ? `<button class="btn lg" id="lb-start" ${ps.length < 2 ? "disabled" : ""}>ابدأ اللعبة (${ps.length} لاعبين)</button>` : ""}
     </div>
   </section>`;
   app.querySelector("#lb-back").onclick = home;
+  splitFlap(app.querySelector(".code"), O.code, { animate: !flapped.has(O.code) });
+  flapped.add(O.code);
+  const copy = app.querySelector("#lb-copy");
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(O.code); } catch { return; }
+    copy.innerHTML = ICONS.check; setTimeout(() => { copy.innerHTML = ICONS.copy; }, 1500);
+  };
   const st = app.querySelector("#lb-start");
   if (st) st.onclick = hostStartRound;
 }
@@ -458,11 +773,11 @@ function waitScreen() {
   const R = S.online.room, asking = R.stage === "ask";
   const waiting = S.players.filter(p => !p.left && (asking ? !ansOf(R.answers[p.id], S.qi) : !R.ready.includes(p.id))).map(p => esc(p.name));
   app.innerHTML = `
-  <section class="sheet pass pop">
-    <p class="eyebrow">السؤال ${S.qi + 1} من ${TOTAL_Q}</p>
+  <section class="sheet narrow pass pop">
+    <p class="count">السؤال ${S.qi + 1} من ${TOTAL_Q}</p>
     <h2><span class="spin"></span>ننتظر ${waiting.length ? waiting.join("، ") : "الباقين"}</h2>
-    <p class="muted">${asking ? `إجابتك انرسلت. النتيجة تطلع أول ما يجاوب الكل${R.timer ? " أو يخلص الوقت" : ""}.` : `السؤال الجاي يطلع للكل مع بعض أول ما يخلصون قراءة النتائج${R.timer ? "، أو بعد شوي" : ""}.`}</p>
-    <button class="btn ghost" id="w-back">اطلع من الغرفة</button>
+    <p class="lead">${asking ? `إجابتك انرسلت. النتيجة تطلع أول ما يجاوب الكل${R.timer ? " أو يخلص الوقت" : ""}.` : `السؤال الجاي يطلع للكل مع بعض أول ما يخلصون قراءة النتائج${R.timer ? "، أو بعد شوي" : ""}.`}</p>
+    <button class="link-btn" id="w-back">اطلع من الغرفة</button>
   </section>`;
   app.querySelector("#w-back").onclick = home;
 }
@@ -491,13 +806,14 @@ function onlineReveal() {
   stopTimer(); screen = "reveal";
   const R = S.online.room;
   S.answers = S.players.map((p, i) => { const a = ansOf(R.answers[p.id], S.qi); return a ? { p: i, ...a } : null; }).filter(Boolean);
+  (S.rates ||= [])[S.qi] = R.rates?.["r" + S.qi] || priorOf(currentQ());
   reveal();
 }
 
 function onlineHistory() {
   const R = S.online.room;
   return S.order.map((qIdx, i) => ({
-    q: QUESTIONS[qIdx].q,
+    q: QUESTIONS[qIdx].q, rates: R.rates?.["r" + i] || priorOf(QUESTIONS[qIdx]),
     answers: S.players.map((p, pi) => ({ p: pi, ...(ansOf(R.answers[p.id], i) || { idx: -1, pts: 0 }) })),
   }));
 }
@@ -516,17 +832,18 @@ function finishRoomInfo() {
 }
 
 function start() {
-  scrollTo(0, 0);
+  toTop();
   const vs = setup.mode === "vs";
   const names = vs
     ? [setup.names[0].trim() || "اللاعب ١", setup.names[1].trim() || "اللاعب ٢"]
-    : [setup.names[0].trim() || "أنت"];
+    : [profile().name || "أنت"];
   S = {
     vs, timer: setup.timer,
-    players: names.map(n => ({ name: n, score: 0 })),
+    players: names.map((n, i) => ({ name: n, pic: i === 0 && !vs ? profile().pic : "", score: 0 })),
     order: pickOrder(),
-    qi: 0, turn: 0, answers: [], history: [],
+    qi: 0, turn: 0, answers: [], history: [], rates: [],
   };
+  countPlay(G.id);
   renderHud();
   beginQuestion();
 }
@@ -534,7 +851,7 @@ function start() {
 function currentQ() { return QUESTIONS[S.order[S.qi]]; }
 function turnOrder() { return S.vs ? (S.qi % 2 === 0 ? [0, 1] : [1, 0]) : [0]; }
 
-function beginQuestion() { S.turn = 0; S.answers = []; nextTurn(); }
+function beginQuestion() { S.turn = 0; S.answers = []; prefetchRates(currentQ()); nextTurn(); }
 
 function nextTurn() {
   const p = turnOrder()[S.turn];
@@ -545,12 +862,12 @@ function passScreen(p) {
   stopTimer();
   const first = S.turn === 0;
   app.innerHTML = `
-  <section class="sheet pass pop">
-    <div class="hat" aria-hidden="true">👒</div>
-    <p class="eyebrow">السؤال ${S.qi + 1} من ${TOTAL_Q}</p>
+  <section class="sheet narrow pass pop">
+    <div class="pass-icon">${ICONS.user}</div>
+    <p class="count">السؤال ${S.qi + 1} من ${TOTAL_Q}</p>
     <h2>دور ${esc(S.players[p].name)}</h2>
-    <p class="muted">${first ? "خلّ صاحبك يبعد عينه عن الشاشة." : `سلّم الجهاز لـ ${esc(S.players[p].name)}، وإجابة ${esc(S.players[turnOrder()[0]].name)} مخفية.`}</p>
-    <button class="btn" id="ready">جاهز، اعرض السؤال</button>
+    <p class="lead">${first ? "خلّ صاحبك يبعد عينه عن الشاشة." : `سلّم الجهاز لـ ${esc(S.players[p].name)}، وإجابة ${esc(S.players[turnOrder()[0]].name)} مخفية.`}</p>
+    <button class="btn lg" id="ready">جاهز، اعرض السؤال</button>
   </section>`;
   app.querySelector("#ready").onclick = () => askScreen(p);
   app.querySelector("#ready").focus();
@@ -561,56 +878,63 @@ function dots() {
 }
 
 function askScreen(p) {
-  scrollTo(0, 0);
+  toTop();
   const Q = currentQ();
   app.innerHTML = `
-  <section class="sheet pop">
+  <section class="sheet narrow pop">
     <div class="qnum"><span class="eyebrow">السؤال ${S.qi + 1} من ${TOTAL_Q}</span>${dots()}</div>
-    ${S.vs && !S.online ? `<span class="who">يجاوب الآن: ${esc(S.players[p].name)}</span>` : ""}
-    ${S.online ? `<span class="who">غرفة ${S.online.code} · ${S.players.length} لاعبين</span>` : ""}
+    ${S.vs && !S.online ? `<span class="who">${ICONS.user}يجاوب الآن: ${esc(S.players[p].name)}</span>` : ""}
+    ${S.online ? `<span class="who">${ICONS.users}غرفة <span dir="ltr">${S.online.code}</span> · ${S.players.length} لاعبين</span>` : ""}
     <p class="qtext">${Q.q}</p>
-    <p class="muted">فيه ${Q.a.length} إجابات صحيحة. فكّر في الأندر.</p>
-    ${S.timer ? `<div class="timer" id="tbar"><div></div></div>` : ""}
-    <form id="f" class="row" autocomplete="off">
-      <div class="grow"><input type="text" id="ans" aria-label="إجابتك" placeholder="اكتب إجابتك هنا"></div>
-      <button class="btn" type="submit">أرسل</button>
+    <p class="hint">فيه <b>${Q.a.length}</b> إجابة صحيحة. فكّر في الأندر.</p>
+    ${S.timer ? `<div class="timer" id="tbar"><div class="track"><div class="fill"></div></div><span class="sec">${ICONS.clock}<b id="tsec"></b></span></div>` : ""}
+    <form id="f" class="answer-form" autocomplete="off">
+      <input type="text" id="ans" aria-label="إجابتك" placeholder="اكتب إجابتك هنا" enterkeyhint="send">
+      <button class="btn" type="submit" aria-label="أرسل"><span>أرسل</span>${ICONS.send}</button>
     </form>
+    <div class="ask-foot">${strikesHTML(0)}<button class="link-btn" id="skip" type="button">ما أعرف، تخطَّ</button></div>
     <div class="msg" id="msg" aria-live="polite"></div>
-    <div class="row end"><button class="btn ghost" id="skip" type="button">ما أعرف، تخطَّ</button></div>
   </section>`;
   const input = app.querySelector("#ans");
   input.focus();
   const msg = app.querySelector("#msg");
-  let tries = 0;
+  // Three tries: a wrong answer marks an X and you go again; the third X ends the question with 0.
+  let strikes = 0;
+  const tried = new Set();
   app.querySelector("#f").onsubmit = e => {
     e.preventDefault();
     const v = input.value.trim();
     if (!v) { msg.textContent = "اكتب إجابة أولًا."; return; }
     const idx = findAnswer(Q, v);
-    if (idx === -1 && tries === 0) {
-      tries++;
-      msg.textContent = severalNames(Q, v)
-        ? "اكتب اسم واحد بس. الإجابة اللي فيها أكثر من اسم ما تنحسب."
-        : "ما عرفنا هالإجابة. تأكد من الكتابة وجرّب مرة ثانية، أو أرسلها كما هي.";
-      return;
-    }
-    record(p, v, idx);
+    if (idx >= 0) return record(p, v, idx);
+    if (severalNames(Q, v)) { msg.textContent = "اكتب اسم واحد بس. الإجابة اللي فيها أكثر من اسم ما تنحسب."; return; }
+    const key = v.replace(/\s+/g, " ");
+    if (tried.has(key)) { msg.textContent = "جرّبت هذي قبل. اكتب غيرها."; return; }
+    tried.add(key); strikes++;
+    if (strikes >= MAX_STRIKES) return record(p, v, -1);
+    sfx("wrong"); markStrikes(strikes);
+    msg.textContent = `«${v}» مو من الإجابات. باقي لك ${MAX_STRIKES - strikes === 1 ? "محاولة وحدة" : "محاولتين"}.`;
+    input.select();
   };
-  input.oninput = () => { if (tries) { tries = 0; msg.textContent = ""; } };
+  input.oninput = () => { msg.textContent = ""; };
   app.querySelector("#skip").onclick = () => record(p, "", -1);
   if (S.timer) startTimer(S.online ? (S.online.askEnds - Date.now()) / 1000 : TIME_LIMIT, () => record(p, input.value.trim(), input.value.trim() ? findAnswer(Q, input.value) : -1, true));
 }
+
+const MAX_STRIKES = 3;
+const strikesHTML = n => `<span class="strikes" role="img" aria-label="المحاولات: ${MAX_STRIKES - n} من ${MAX_STRIKES} باقية">${Array.from({ length: MAX_STRIKES }, (_, i) => `<i class="${i < n ? "x" : ""}">${i < n ? ICONS.x : ""}</i>`).join("")}</span>`;
+function markStrikes(n) { const el = app.querySelector(".strikes"); if (el) el.outerHTML = strikesHTML(n); }
 
 function startTimer(seconds, onEnd) {
   stopTimer();
   let left = Math.max(1, Math.round(seconds));
   const bar = document.getElementById("tbar");
-  const fill = bar.firstElementChild;
-  fill.style.width = (left / TIME_LIMIT * 100) + "%";
+  const fill = bar.querySelector(".fill"), sec = document.getElementById("tsec");
+  const show = () => { fill.style.width = (left / TIME_LIMIT * 100) + "%"; sec.textContent = left; bar.classList.toggle("low", left <= 8); };
+  show();
   tick = setInterval(() => {
     left--;
-    fill.style.width = (left / TIME_LIMIT * 100) + "%";
-    bar.classList.toggle("low", left <= 8);
+    show();
     if (left <= 0) { stopTimer(); onEnd(); }
   }, 1000);
 }
@@ -619,7 +943,9 @@ function stopTimer() { if (tick) { clearInterval(tick); tick = null; } }
 function record(p, text, idx, timedOut = false) {
   stopTimer();
   const Q = currentQ();
-  const pts = idx >= 0 ? pointsFor(Q.a[idx][2]) : 0;
+  const rates = (S.rates ||= [])[S.qi] ||= ratesNow(Q); // first answer of the question fixes them for everyone in it
+  const pts = idx >= 0 ? pointsFor(rates[idx], rates) : 0;
+  countAnswer(G.id, Q.q, idx >= 0 ? Q.a[idx][1] : "");
   if (S.online) { onlineRecord(text, timedOut); return; }
   S.players[p].score += pts;
   S.answers.push({ p, text, idx, pts, timedOut });
@@ -629,54 +955,63 @@ function record(p, text, idx, timedOut = false) {
 }
 
 function reveal() {
-  scrollTo(0, 0);
+  toTop();
   const Q = currentQ();
-  S.history.push({ q: Q.q, answers: S.answers.slice() });
+  const rates = (S.rates ||= [])[S.qi] ||= ratesNow(Q);
+  S.history.push({ q: Q.q, answers: S.answers.slice(), rates });
+  markSeen(G.id, Q.q);
   const pickedBy = {};
   S.answers.forEach(a => { if (a.idx >= 0) (pickedBy[a.idx] ||= []).push(S.players[a.p].name); });
-  const sorted = Q.a.map((a, i) => ({ a, i })).sort((x, y) => y.a[2] - x.a[2]);
-  const maxPct = sorted[0].a[2];
+  const sorted = Q.a.map((a, i) => ({ a, i, pct: rates[i] })).sort((x, y) => y.pct - x.pct);
+  const maxPct = sorted[0].pct;
 
   const banners = S.answers.map(a => {
-    const name = S.vs ? `${esc(S.players[a.p].name)}: ` : "";
+    const name = S.vs ? `<span class="who-name">${esc(S.players[a.p].name)}</span>` : "";
     if (a.idx >= 0) {
-      const ans = Q.a[a.idx];
-      return `<div class="result-banner ok"><div>${name}<b>${esc(ans[0])}</b> صحيحة · اختارها ${ans[2]}٪${ans[2] <= 5 ? `<span class="rare">إجابة نادرة</span><span class="don sm" aria-hidden="true">ドン!</span>` : ""}</div><div class="pts">+${a.pts}</div></div>`;
+      const ans = Q.a[a.idx], pct = rates[a.idx], t = tierOf(pct, rates);
+      return `<div class="result-banner ok" data-tier="${t.id}">
+        <span class="rb-icon">${ICONS.check}</span>
+        <div class="rb-main">${name}<span class="ans">${esc(ans[0])}</span><span class="sub">${tierChip(t, "إجابة " + t.name)}<span>اختارها ${pct}٪</span></span></div>
+        <div class="pts" data-count="${a.pts}">+${a.pts}</div></div>`;
     }
     const why = a.timedOut && !a.text ? "انتهى الوقت" : a.text ? `«${esc(a.text)}» مو من الإجابات` : "تخطّى السؤال";
-    return `<div class="result-banner no"><div>${name}${why}</div><div class="pts">+0</div></div>`;
+    return `<div class="result-banner no"><span class="rb-icon">${ICONS.x}</span><div class="rb-main">${name}<span class="ans">${why}</span></div><div class="pts">+0</div></div>`;
   }).join("");
 
   let lead = "";
   if (S.vs && S.players.length > 1) {
     const [a, b] = [...S.players].sort((x, y) => y.score - x.score);
-    lead = a.score === b.score ? `<p class="muted">تعادل على الصدارة بـ ${a.score} نقطة.</p>` :
-      `<p class="muted">المتصدّر الآن: <b>${esc(a.name)}</b> بفارق ${a.score - b.score} عن ${esc(b.name)}.</p>`;
+    lead = a.score === b.score ? `<p class="lead-line">تعادل على الصدارة بـ ${a.score} نقطة.</p>` :
+      `<p class="lead-line">المتصدّر الآن: <b>${esc(a.name)}</b> بفارق ${a.score - b.score} عن ${esc(b.name)}.</p>`;
   }
   const last = S.qi === TOTAL_Q - 1;
 
   app.innerHTML = `
-  <section class="sheet pop">
+  <section class="sheet narrow pop">
     <div class="qnum"><span class="eyebrow">السؤال ${S.qi + 1} من ${TOTAL_Q}</span>${dots()}</div>
-    <h3>${Q.q}</h3>
+    <p class="q-mini">${Q.q}</p>
     <div class="answers-now">${banners}</div>
     ${lead}
     <div>
-      <p class="eyebrow" style="margin-bottom:6px">كل الإجابات الصحيحة ونقاطها</p>
+      <p class="real-total" id="real-total" aria-live="polite" hidden></p>
+      <div class="board-head"><h3>كل الإجابات الصحيحة</h3><span>النسبة · النقاط</span></div>
       <ul class="board">
-        ${sorted.map(({ a, i }) => `
-          <li class="${pickedBy[i] ? "picked" : ""}">
-            <span class="bar" style="width:${(a[2] / maxPct * 100).toFixed(1)}%"></span>
-            <span class="name">${esc(a[0])}<small>${esc(a[1])}</small>${pickedBy[i] ? pickedBy[i].map(n => `<span class="tag">${S.vs ? esc(n) : "اخترتها"}</span>`).join("") : ""}</span>
-            <span class="pct">${a[2]}٪</span>
-            <span class="p">${pointsFor(a[2])}</span>
+        ${sorted.map(({ a, i, pct }, n) => `
+          <li class="${pickedBy[i] ? "picked" : ""}" data-tier="${tierOf(pct, rates).id}" style="--i:${Math.min(n, 20)}">
+            <span class="dot" title="${tierOf(pct, rates).name}"></span>
+            <span class="name">${esc(a[0])}<small>${esc(a[1])}</small><span class="real" data-a="${esc(a[1])}"></span>${pickedBy[i] ? pickedBy[i].map(n => `<span class="tag">${S.vs ? esc(n) : "اخترتها"}</span>`).join("") : ""}</span>
+            <span class="pct">${pct}٪</span>
+            <span class="p">${pointsFor(pct, rates)}</span>
+            <span class="bar" style="width:calc((100% - 28px) * ${(pct / maxPct).toFixed(3)})"></span>
           </li>`).join("")}
       </ul>
     </div>
-    <div class="row end"><button class="btn" id="next">${last ? "شوف النتيجة النهائية" : "السؤال التالي"}</button></div>
+    <div class="actions"><span></span><button class="btn lg" id="next">${last ? "شوف النتيجة النهائية" : "السؤال التالي"}${ICONS.forward}</button></div>
   </section>`;
+  countUp(app.querySelectorAll(".pts[data-count]"));
+  showRealPicks(Q);
   const mine = S.answers.find(a => a.p === 0);
-  if (mine) sfx(mine.idx >= 0 ? (Q.a[mine.idx][2] <= 5 ? "rare" : "correct") : "wrong");
+  if (mine) sfx(mine.idx >= 0 ? (pointsFor(rates[mine.idx], rates) >= 82 ? "rare" : "correct") : "wrong");
   const btn = app.querySelector("#next");
   btn.focus();
   btn.onclick = () => {
@@ -686,87 +1021,251 @@ function reveal() {
   };
 }
 
+// What players on the site really answered to this question (anonymous counts, filled in when they arrive).
+async function showRealPicks(Q) {
+  const board = app.querySelector(".board");
+  const res = await readAnswers(G.id, Q.q, Q.a.map(a => a[1]));
+  if (!res || !board?.isConnected) return;
+  const head = app.querySelector("#real-total");
+  head.innerHTML = res.total ? `جاوب على هالسؤال <b>${numAr(res.total)}</b> لاعب في الموقع. كم واحد اختار كل إجابة:` : "أنت أول من يجاوب على هالسؤال في الموقع.";
+  head.hidden = false;
+  if (!res.total) return;
+  board.querySelectorAll(".real[data-a]").forEach(el => {
+    const n = res.per.get(el.dataset.a) || 0;
+    el.textContent = n ? `اختارها ${numAr(n)}` : "ما أحد اختارها";
+    el.classList.toggle("none", !n);
+  });
+}
+
+// Points roll up from zero, unless the player asked for less motion.
+function countUp(els) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  els.forEach(el => {
+    const to = +el.dataset.count, t0 = performance.now(), dur = 700;
+    const step = now => {
+      const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      el.textContent = "+" + Math.round(to * e);
+      if (k < 1 && el.isConnected) requestAnimationFrame(step);
+    };
+    el.textContent = "+0";
+    requestAnimationFrame(step);
+  });
+}
+
 function rankFor(s) { return G.ranks.find(([min]) => s >= min)[1]; }
 
+// The winner's document, in the show's own world: WANTED poster, hunter license, royal decree, case file…
+function money(n) {
+  const P = G.poster, num = (n * P.mult).toLocaleString("en-US");
+  return P.pre === "฿" ? `<span class="berry">B</span>${num}${P.post}` : `${esc(P.pre)}${num}${esc(P.post)}`;
+}
+const photoHTML = p => p.pic ? `<img src="${p.pic}" alt="">` : `<span>${esc(initial(p.name))}</span>`;
+function docHTML(p, pi, win = false) {
+  const P = G.poster, rank = rankFor(p.score);
+  const stars = p.score >= 700 ? 3 : p.score >= 550 ? 2 : p.score >= 400 ? 1 : 0;
+  const rating = Math.min(99, Math.round(p.score / 9));
+  const extra = {
+    license: `<p class="d-stars" aria-label="${stars} نجوم">${"★".repeat(stars)}${"☆".repeat(3 - stars)}</p>`,
+    decree: `<span class="d-seal" aria-hidden="true">${esc(initial(G.name))}</span>`,
+    case: `<span class="d-stamp" aria-hidden="true">CLOSED</span>`,
+    file: `<span class="d-stamp" aria-hidden="true">APPROVED</span>`,
+    card: `<div class="d-rating"><b>${rating}</b><small>OVR</small></div>`,
+  }[P.kind] || "";
+  return `<article class="doc result-card${win ? " win" : ""}" data-kind="${P.kind}" data-pid="${pi}">
+      ${win ? `<span class="crown">${ICONS.crown}${esc(G.crown)}</span>` : ""}
+      <div class="d-paper">
+        <p class="d-t">${esc(P.t)}</p>
+        <div class="d-photo">${photoHTML(p)}</div>
+        <p class="d-d">${esc(P.d)}</p>
+        <p class="d-name">${esc(p.name)}</p>
+        <p class="d-val"><small>${esc(P.label)}</small><b dir="ltr">${P.mult > 1 ? money(p.score) : p.score}</b></p>
+        <p class="d-rank">${esc(rank)}</p>
+        <p class="d-pts">${p.score} نقطة</p>
+        ${extra}
+        ${P.foot ? `<p class="d-foot" dir="ltr">${esc(P.foot)}${P.kind === "license" ? " " + String(100000 + p.score * 37).slice(-6) : ""}</p>` : ""}
+      </div>
+    </article>`;
+}
+// Pictures that arrive after the results are drawn.
+function finishPics() {
+  app.querySelectorAll(".doc[data-pid]").forEach(el => { const p = S?.players[+el.dataset.pid]; if (p) el.querySelector(".d-photo").innerHTML = photoHTML(p); });
+}
+
+let rolledKey = "";
 function finish() {
-  scrollTo(0, 0);
+  toTop();
   stopTimer();
   screen = "finish";
   if (S.online) { syncPlayers(); S.history = onlineHistory(); }
+  S.history.forEach(h => markSeen(G.id, h.q));
   const ps = S.players;
   const max = Math.max(...ps.map(p => p.score));
   const tie = S.vs && ps.filter(p => p.score === max).length > 1;
-  let headline;
+  let headline, newBest = false;
   if (!S.vs) {
     const prev = bestSolo();
     const s = ps[0].score;
-    headline = s > prev && prev > 0 ? "رقم قياسي جديد!" : "مستواك: " + rankFor(s);
-    sfx(s > prev && prev > 0 ? "win" : "end");
+    newBest = s > prev && prev > 0;
+    headline = newBest ? "رقم قياسي جديد!" : "مستواك: " + rankFor(s);
+    sfx(newBest ? "win" : "end");
     saveBest(s);
   } else {
     headline = tie ? "تعادل على المركز الأول! محتاجين جولة ثانية" : `${esc(ps.find(p => p.score === max).name)} ${G.winner}`;
     sfx(tie ? "end" : ps[0].score === max ? "win" : "lose");
   }
-  const rows = S.history.map((h, i) => {
+  const pick = (h, pi) => {
     const Q = QUESTIONS.find(q => q.q === h.q);
-    const cells = ps.map((_, pi) => {
-      const a = h.answers.find(x => x.p === pi) || { idx: -1, pts: 0 };
-      const label = a.idx >= 0 ? esc(Q.a[a.idx][0]) : `<span class="muted">—</span>`;
-      return `<td>${label}</td><td class="num">${a.pts}</td>`;
+    const a = h.answers.find(x => x.p === pi) || { idx: -1, pts: 0 };
+    const rates = h.rates || priorOf(Q);
+    return { a, ans: a.idx >= 0 ? Q.a[a.idx] : null, pct: a.idx >= 0 ? rates[a.idx] : 0, rates };
+  };
+
+  let body;
+  if (!S.vs) {
+    const rows = S.history.map((h, i) => {
+      const { a, ans, pct, rates } = pick(h, 0), t = ans && tierOf(pct, rates);
+      const why = a.timedOut && !a.text ? "انتهى الوقت" : a.text ? "إجابة غلط" : "تخطّى";
+      return `<li ${t ? `data-tier="${t.id}"` : ""}><span class="n">${i + 1}</span><span class="a">${ans ? `<span class="dot"></span>${esc(ans[0])}` : `<span class="muted">${why}</span>`}<small>${h.q}</small></span><span class="p">${a.pts}</span></li>`;
     }).join("");
-    return `<tr><td>${i + 1}</td><td>${h.q}</td>${cells}</tr>`;
-  }).join("");
+    body = `
+    <div class="finish-solo">
+      ${docHTML(ps[0], 0)}
+      <aside class="ledger">
+        <h3>سجل الجولة</h3>
+        <ol>${rows}</ol>
+        <p class="ledger-total"><span>المجموع</span><b>${ps[0].score}</b></p>
+        <p class="ledger-best"><span>${G.poster.best}</span><b dir="ltr">${G.poster.mult > 1 ? money(bestSolo()) : bestSolo()}</b><small>محفوظة على هذا الجهاز</small></p>
+      </aside>
+    </div>`;
+  } else {
+    const sorted = ps.map((p, pi) => ({ p, pi })).sort((x, y) => y.p.score - x.p.score);
+    const wall = [];
+    sorted.forEach((x, i) => i % 2 ? wall.push(x) : wall.unshift(x)); // winner in the middle
+    const rows = S.history.map((h, i) => `<tr><td>${i + 1}</td><td class="q">${h.q}</td>${ps.map((_, pi) => {
+      const { a, ans, pct, rates } = pick(h, pi), t = ans && tierOf(pct, rates);
+      return `<td class="a">${ans ? `<span class="dot" data-tier="${t.id}"></span>${esc(ans[0])}` : `<span class="muted">—</span>`}</td><td class="num" ${t ? `data-tier="${t.id}"` : ""}>${a.pts}</td>`;
+    }).join("")}</tr>`).join("");
+    body = `
+    <div class="wall" style="--n:${ps.length}">${wall.map(({ p, pi }) => docHTML(p, pi, !tie && p.score === max)).join("")}</div>
+    <details class="ledger-all">
+      <summary>جدول الجولة كامل</summary>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>#</th><th>السؤال</th>${ps.map(p => `<th colspan="2">${esc(p.name)}</th>`).join("")}</tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+    </details>`;
+  }
 
   app.innerHTML = `
-  <section class="sheet pop">
-    <p class="eyebrow">انتهت الرحلة · ${TOTAL_Q} أسئلة</p>
-    <h1>${headline}</h1>
-    <div class="final-scores ${ps.length > 2 ? "many" : ""}">
-      ${[...ps].sort((x, y) => y.score - x.score).map(p => {
-        const win = S.vs && !tie && p.score === max;
-        return `<div class="wanted ${win ? "win" : ""}">
-          <div class="w-t">${G.poster.t}</div>
-          <div class="w-photo"><svg viewBox="0 0 100 100" aria-hidden="true"><g transform="translate(20 2) scale(.6)">${G.photo.replace(/^<svg[^>]*>|<\/svg>$/g, "")}</g><text x="50" y="86" text-anchor="middle" font-family="Lalezar, Tahoma" font-size="40" fill="#6b4a24">${esc(p.name.trim().charAt(0) || "؟")}</text></svg></div>
-          <div class="w-d">${G.poster.d}</div>
-          <div class="w-n">${esc(p.name)}</div>
-          <div class="w-r">${rankFor(p.score)}</div>
-          <div class="w-b">${G.poster.pre}${(p.score * G.poster.mult).toLocaleString("en-US")}${G.poster.post}</div>
-          <span class="muted" style="font-size:.8rem">${p.score} نقطة من ${TOTAL_Q * 99}</span>
-          ${win ? `<span class="crown">${G.crown}</span>` : ""}
-        </div>`;
-      }).join("")}
-      ${!S.vs ? `<div class="score-card"><span class="muted">${G.poster.best}</span><span class="big" style="direction:ltr">${G.poster.pre}${(bestSolo() * G.poster.mult).toLocaleString("en-US")}${G.poster.post}</span><span class="muted">${bestSolo()} نقطة · محفوظة على هذا الجهاز</span></div>` : ""}
-    </div>
-    <div class="tbl-wrap">
-      <table>
-        <thead><tr><th>#</th><th>السؤال</th>${ps.map(p => `<th>${esc(p.name)}</th><th></th>`).join("")}</tr></thead>
-        <tbody>${rows}</tbody>
-      </table>
-    </div>
+  <section class="finish pop">
+    <h1 class="finish-title">${headline}</h1>
+    ${body}
     ${S.online ? `<div class="msg" id="room-info" aria-live="polite"></div>` : ""}
-    <div class="row end">
-      <button class="btn ghost" id="menu">${S.online ? "اطلع من الغرفة" : "القائمة"}</button>
-      ${!S.online ? `<button class="btn" id="again">العب مرة ثانية</button>` : S.online.isHost ? `<button class="btn" id="again">جولة جديدة بنفس الغرفة</button>` : ""}
+    <div class="actions">
+      <button class="link-btn" id="menu">${S.online ? "اطلع من الغرفة" : "القائمة"}</button>
+      <span class="act-group">
+        ${!S.vs || S.online ? `<span class="share-wrap"><button class="btn ghost lg" id="share" type="button">${ICONS.share}شارك نتيجتي</button><span class="share-msg" id="share-msg" role="status" aria-live="polite"></span></span>` : ""}
+        ${!S.online ? `<button class="btn lg" id="again">${ICONS.replay}العب مرة ثانية</button>` : S.online.isHost ? `<button class="btn lg" id="again">${ICONS.replay}جولة جديدة بنفس الغرفة</button>` : ""}
+      </span>
     </div>
   </section>`;
   renderHud();
+  // the numbers roll up once per result; a re-drawn finish screen (pictures, room updates) shows them still
+  const key = `${S.round ?? ""}|${S.history.length}|${ps.map(p => p.name + ":" + p.score).join(",")}`;
+  if (key !== rolledKey) { rolledKey = key; rollNumbers([...app.querySelectorAll(S.vs ? ".doc.win .d-val b, .doc.win .d-rating b" : ".d-val b, .d-rating b")]); } // one key moment per screen
+  app.querySelectorAll(".doc").forEach(d => tilt(d, d.querySelector(".d-paper")));
   const again = app.querySelector("#again");
   if (again) again.onclick = () => { if (S.online) hostStartRound(); else start(); };
   if (S.online) finishRoomInfo();
   app.querySelector("#menu").onclick = home;
+  const share = app.querySelector("#share");
+  if (share) share.onclick = shareMine;
+}
+
+// Share my own result: in a game with friends, my row; alone, the only one.
+async function shareMine() {
+  const btn = app.querySelector("#share"), msg = app.querySelector("#share-msg");
+  const me = S.online ? Math.max(0, S.players.findIndex(p => p.id === S.online.me)) : 0;
+  const p = S.players[me];
+  let rare = null;
+  S.history.forEach(h => {
+    const a = h.answers.find(x => x.p === me);
+    const Q = QUESTIONS.find(q => q.q === h.q);
+    if (a && a.idx >= 0 && (!rare || a.pts > rare.pts)) rare = { name: Q.a[a.idx][0], pts: a.pts };
+  });
+  btn.disabled = true; msg.textContent = "نجهّز الصورة…";
+  const r = await shareResult({
+    id: G.id, name: G.name, bg: `img/bg/${G.id}-sm.jpg`,
+    color: getComputedStyle(document.body).getPropertyValue("--accent").trim() || "#f2b84b",
+    label: S.online ? `نتيجتي ضد ${S.players.length - 1} من ربعي` : "نتيجتي",
+    score: G.poster.mult > 1 ? `${G.poster.pre}${(p.score * G.poster.mult).toLocaleString("en-US")}${G.poster.post}`.trim() : String(p.score),
+    unit: G.poster.mult > 1 ? "" : "نقطة",
+    rank: rankFor(p.score),
+    rare: rare && `أندر إجابة جبتها: ${rare.name}، وعطتني ${rare.pts} نقطة`,
+    host: location.host + location.pathname.replace(/\/$/, ""),
+    url: location.origin + location.pathname,
+  });
+  btn.disabled = false;
+  msg.textContent = { shared: "", cancel: "", copied: "نزّلنا الصورة ونسخنا الرابط، الصقه لربعك.", downloaded: "نزّلنا الصورة، أرسلها لربعك." }[r] || "";
 }
 
 // Back: in a round (solo or online) ask first, then go to this game's menu; from a game's menu go to the game list.
 document.getElementById("nav-back").onclick = () => {
   if (screen === "hub") return;
+  if (screen.startsWith("teams")) return teamsBack();
+  if (screen === "page") return hubScreen();
+  if (screen === "cat") return hubScreen();
+  if (screen === "profile") return profileBack();
   if (S && screen !== "finish") {
     const msg = S.online ? "تبي تطلع من الغرفة؟" : "تبي توقف الجولة؟ نتيجتها بتضيع.";
     if (!confirm(msg)) return;
   }
-  if (S) home(); else if (screen === "home") hubScreen(); else home();
+  if (S) home(); else if (screen === "home") backToList(); else home();
+};
+document.getElementById("nav-me").onclick = () => {
+  if (S && screen !== "finish") return; // not in the middle of a round
+  if (screen.startsWith("teams") && screen !== "teams-setup") return;
+  profileScreen(screen === "hub" || screen === "page" ? hubScreen : screen === "teams-setup" ? openTeams : screen === "cat" ? () => (lastCat ? catScreen(lastCat) : hubScreen()) : home);
 };
 const soundBtn = document.getElementById("nav-sound");
-const showSound = () => { const soundOn = isSoundOn(); soundBtn.textContent = soundOn ? "🔊" : "🔇"; soundBtn.title = soundOn ? "إيقاف الأصوات" : "تشغيل الأصوات"; soundBtn.setAttribute("aria-pressed", String(soundOn)); };
+document.getElementById("nav-back").innerHTML = ICONS.back;
+const showSound = () => { const soundOn = isSoundOn(); soundBtn.innerHTML = soundOn ? ICONS.soundOn : ICONS.soundOff; soundBtn.title = soundOn ? "إيقاف الأصوات" : "تشغيل الأصوات"; soundBtn.setAttribute("aria-pressed", String(soundOn)); };
 soundBtn.onclick = () => { setSoundOn(!isSoundOn()); showSound(); sfx("click"); };
 showSound();
-hubScreen();
+smoothScroll();
+countVisit();
+if (location.hash === "#stats") statsScreen(); else if (location.hash === "#teams") openTeams(); else if (location.hash.startsWith("#tj=")) openTeams({ join: location.hash.slice(4) }); else if (PAGES[location.hash.slice(1)]) pageScreen(location.hash.slice(1)); else hubScreen();
+// A link to #about, #privacy or #teams from inside the site (no reload).
+addEventListener("hashchange", () => { const h = location.hash.slice(1); if (PAGES[h]) pageScreen(h); else if (h === "teams") openTeams(); else if (h.startsWith("tj=")) openTeams({ join: h.slice(3) }); });
+
+// ---------- Install on the phone ----------
+// Android/desktop Chrome and Edge offer an install prompt we can trigger from a button;
+// iPhone Safari has none, so it gets a one-line how-to instead. Hidden once installed.
+function standalone() { return matchMedia("(display-mode: standalone)").matches || navigator.standalone === true; }
+function isIOS() { return /iphone|ipad|ipod/i.test(navigator.userAgent) && !/crios|fxios|edgios/i.test(navigator.userAgent); }
+function installHTML() {
+  if (standalone()) return "";
+  if (installEvt) return `<button class="install-chip" id="install" type="button">${ICONS.download}<span>ثبّت أودو على جوالك</span></button>`;
+  if (isIOS()) return `<p class="install-hint">${ICONS.download}<span>تبيه تطبيق؟ اضغط زر المشاركة في سفاري ثم «إضافة إلى الشاشة الرئيسية».</span></p>`;
+  return "";
+}
+function bindInstall() {
+  const b = app.querySelector("#install");
+  if (b) b.onclick = async () => { const e = installEvt; installEvt = null; b.remove(); if (e) { e.prompt(); try { await e.userChoice; } catch {} } };
+}
+addEventListener("beforeinstallprompt", e => {
+  e.preventDefault(); installEvt = e;
+  if (screen === "hub" && !app.querySelector("#install")) { app.querySelector(".hub-hero")?.insertAdjacentHTML("beforeend", installHTML()); bindInstall(); }
+});
+addEventListener("appinstalled", () => { installEvt = null; app.querySelector("#install")?.remove(); });
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
+  const reg = () => navigator.serviceWorker.register("sw.js").catch(() => {});
+  if (document.readyState === "complete") reg(); else addEventListener("load", reg);
+}
+// Coming back to the tab (a phone unlocked, back from another app): tell the room at once instead of waiting
+// for the next heartbeat, so nobody is dropped and the screen catches up.
+document.addEventListener("visibilitychange", () => {
+  const O = S?.online;
+  if (document.visibilityState !== "visible" || !O || O.closing) return;
+  if (O.isHost) { if (O.room) hostBroadcast(); } else O.hello?.();
+});

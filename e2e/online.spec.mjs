@@ -1,12 +1,13 @@
 // Plays online through the real public relays, so it needs internet. Skip with SKIP_ONLINE=1.
 import { test, expect } from "@playwright/test";
-import { question, rarest, commonest, watchErrors } from "./helpers.mjs";
+import { pointsOf, ptsOf, openGame, question, rarest, commonest, watchErrors } from "./helpers.mjs";
 
 test.skip(!!process.env.SKIP_ONLINE, "online test skipped");
+const PIC = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
 async function openOnline(page, gameId, name) {
   await page.goto("/");
-  await page.locator(`.game-card[data-id=${gameId}]`).click();
+  await openGame(page, gameId);
   await page.locator("#m-on").click();
   await page.locator("#go").click();
   await page.fill("#on-name", name);
@@ -15,6 +16,7 @@ async function openOnline(page, gameId, name) {
 test("online: the host judges answers, opens questions together, and keeps the clock", async ({ browser }) => {
   test.setTimeout(180_000);
   const [host, guest, cheat] = await Promise.all([0, 1, 2].map(async () => (await browser.newContext()).newPage()));
+  await guest.addInitScript(pic => localStorage.setItem("rare-profile-v1", JSON.stringify({ name: "", pic })), PIC);
   const errors = [...[host, guest].map(watchErrors)];
 
   await openOnline(host, "op", "Host");
@@ -28,6 +30,10 @@ test("online: the host judges answers, opens questions together, and keeps the c
   await guest.click("#on-join");
   await expect(guest.locator(".plist")).toContainText("Host", { timeout: 30_000 });
   await expect(guest).toHaveTitle(/ون بيس/);
+
+  // the guest's profile picture travels through the host to everyone (the host has none: an initial)
+  await expect(host.locator(".plist img")).toHaveCount(1, { timeout: 20_000 });
+  await expect(guest.locator(".plist img")).toHaveCount(1, { timeout: 20_000 });
 
   // a third player who skips the page and talks to the room with a script
   await cheat.goto("/");
@@ -58,8 +64,8 @@ test("online: the host judges answers, opens questions together, and keeps the c
   await host.fill("#ans", commonest(Q1)[0]); await host.click("#f button[type=submit]");
   await expect(host.locator(".answers-now")).toContainText("Cheat", { timeout: 15_000 });
   await expect.poll(() => myAnswer(0), { timeout: 15_000 }).toMatchObject({ idx: -1, pts: 0 });
-  await expect(guest.locator("#hud")).toContainText(`Guest: ${100 - rarest(Q1)[2]}`, { timeout: 15_000 });
-  await expect(host.locator("#hud")).toContainText(`Host: ${100 - commonest(Q1)[2]}`);
+  await expect(guest.locator("#hud")).toContainText(`Guest: ${ptsOf(Q1, rarest(Q1))}`, { timeout: 15_000 });
+  await expect(host.locator("#hud")).toContainText(`Host: ${ptsOf(Q1, commonest(Q1))}`);
 
   // everyone done reading → the next question opens for all at once
   await host.click("#next");
