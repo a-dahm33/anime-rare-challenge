@@ -148,7 +148,7 @@ RULES.most = { min: 3, max: 12, load: loader("most"),
     if (g.phase === "ask") return { lead: lap, h: q, ask: true, text: T.local ? "عدّوا لثلاثة وأشّروا كلكم مع بعض، وبعدها اضغطوا اللي عليه أكثر أصابع." : "لو صوّتت مع الأغلبية، لك نقطة.", opts: T.local || !g.done[id] ? { a: "pick", list: names(T, live(T)) } : null, wait: !T.local && g.done[id] ? waitFor(T) : null };
     return { lead: q, h: g.top.length ? g.top.map(x => nm(T, x)).join(" و") : "محد صوّت", text: g.top.length > 1 ? "تعادلوا، والاثنين يستاهلونها." : "", list: T.local ? null : live(T).map(p => [nm(T, p), g.votes[p] ? `صوّت لـ${nm(T, g.votes[p])}` : "ما صوّت", g.top.includes(g.votes[p])]), next: g.k + 1 >= g.n ? "النتيجة" : "اللي بعده" }; } };
 
-// ---------- «نفس الفكرة»: write what everybody else is writing ----------
+// ---------- «قطيعي»: write what everybody else is writing ----------
 RULES.herd = { min: 3, max: 12, load: loader("herd"), secret: true,
   init(T) { const g = T.g; g.l = draw("herd", T.theme, rowsOf("herd", T.theme), T.local ? 5 : 8); g.n = g.l.length; this.ask(T); },
   ask(T) { T.g.ans = {}; to(T, "write", 45, { wait: true }); },
