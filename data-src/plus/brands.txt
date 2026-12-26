@@ -1,0 +1,71 @@
+? وجبة أو صنف من ماكدونالدز
+بيج ماك=Big Mac;ماك تشيكن=McChicken;بطاطس=Fries;ماك ناجتس=McNuggets/ناقتس;هابي ميل=Happy Meal;تشيز برجر=Cheeseburger;ماك فلوري=McFlurry;بيج تيستي=Big Tasty;كوارتر باوندر=Quarter Pounder;فيليه أو فيش=Filet-O-Fish;آيسكريم كون=Soft serve/ايسكريم;جراند تشيكن=Grand Chicken;ماك رويال=McRoyale;فطيرة تفاح=Apple pie;ماك أربيا=McArabia
+? وجبة أو صنف من البيك أو كنتاكي
+وجبة بروست=Chicken meal/بروستد/بروست;مسحب=Chicken fillet nuggets/مسحب البيك;ثوم=Garlic sauce;بطاطس;زنجر=Zinger;تويستر=Twister;بيج بيك=Big Baik;جمبري=Shrimp/روبيان;كول سلو=Coleslaw;فيليه سمك=Fish fillet;مايتي زنجر=Mighty Zinger;خبز=Bun;ستربس=Strips;ذرة=Corn;ساندويتش تشيكن فيليه=Chicken fillet sandwich
+? شي تطلبه من ستاربكس أو الكوفيات
+لاتيه=Latte;فرابتشينو=Frappuccino;كابتشينو=Cappuccino;أمريكانو=Americano;فلات وايت=Flat white;موكا=Mocha;كراميل ماكياتو=Caramel macchiato;إسبريسو=Espresso;ماتشا=Matcha;قهوة اليوم=Coffee of the day;كولد برو=Cold brew;سبانش لاتيه=Spanish latte;هوت شوكليت=Hot chocolate;في 60=V60;كورتادو=Cortado;شاي=Tea;تشيز كيك=Cheesecake
+? شركة لابتوبات أو كمبيوترات
+أبل=Apple;ديل=Dell;إتش بي=HP;لينوفو=Lenovo;أسوس=ASUS;إيسر=Acer;مايكروسوفت=Microsoft;إم إس آي=MSI;سامسونج=Samsung;هواوي=Huawei;رازر=Razer;توشيبا=Toshiba;جيجابايت=Gigabyte;ألين وير=Alienware;سوني=Sony;إل جي=LG
+? شركة سماعات أو صوتيات
+سوني;أبل;جي بي إل=JBL;بوز=Bose;بيتس=Beats;سامسونج;أنكر=Anker;سينهايزر=Sennheiser;مارشال=Marshall;لوجيتك=Logitech;رازر;هايبر إكس=HyperX;هارمان كاردون=Harman Kardon;ستيل سيريس=SteelSeries;بانق آند أولفسن=Bang & Olufsen;سكل كاندي=Skullcandy;أسترو=Astro
+? شركة أجهزة منزلية (ثلاجات، غسالات، مكيفات)
+سامسونج;إل جي;توشيبا;باناسونيك=Panasonic;جنرال=General Supreme/جنرال سوبريم;بوش=Bosch;هايسنس=Hisense;قري=Gree;ميديا=Midea;هاير=Haier;فيليبس=Philips;دايسون=Dyson;زامل=Zamil;كاريير=Carrier;ويرلبول=Whirlpool;سيمنز=Siemens;كرافت=Crafft;نيكاي=Nikai;ديلونجي=De'Longhi;يورك=York
+? ماركة عطور أو محل عطور
+ديور=Dior;شانيل=Chanel;عبدالصمد القرشي=Abdul Samad Al Qurashi/القرشي;العربية للعود=Arabian Oud;توم فورد=Tom Ford;كريد=Creed;إيف سان لوران=YSL;درعة=Deraah;رصاصي=Rasasi;غوتشي=Gucci;أمواج=Amouage;إبراهيم القرشي=Ibrahim Al Qurashi;فيرساتشي=Versace;أجمل=Ajmal;جو مالون=Jo Malone;جيفنشي=Givenchy;باكو رابان=Paco Rabanne;لطافة=Lattafa;قولدن سنت=Golden Scent
+? ماركة ساعات
+رولكس=Rolex;كاسيو=Casio;أوميغا=Omega;أبل;تيسوت=Tissot;باتيك فيليب=Patek Philippe;سامسونج;فوسيل=Fossil;أوديمار بيغيه=Audemars Piguet/AP;جي شوك=G-Shock;كارتير=Cartier;هوبلو=Hublot;سيكو=Seiko;ريتشارد ميل=Richard Mille;رادو=Rado;سواتش=Swatch;تاغ هوير=TAG Heuer;لونجين=Longines;سيتيزن=Citizen;قارمن=Garmin
+? ماركة مكياج أو عناية بالبشرة
+سيفورا=Sephora;ميبيلين=Maybelline;ماك=MAC;ذا أورديناري=The Ordinary;هدى بيوتي=Huda Beauty;لوريال=L'Oréal;سيرافي=CeraVe;فينتي=Fenty Beauty;شارلوت تلبوري=Charlotte Tilbury;نيفيا=Nivea;لاروش بوزيه=La Roche-Posay;بيوديرما=Bioderma;فازلين=Vaseline;كلينيك=Clinique;نارس=NARS;ديور;شانيل;نيوتروجينا=Neutrogena;كيكو=Kiko;ايسنس=Essence;غارنييه=Garnier
+? ماركة شامبو أو معجون أسنان أو صابون
+هيد آند شولدرز=Head & Shoulders;كولجيت=Colgate;بانتين=Pantene;سنسوداين=Sensodyne;دوف=Dove;لوكس=Lux;سيجنال=Signal;كلير=Clear;ديتول=Dettol;صانسيلك=Sunsilk;كريست=Crest;لايف بوي=Lifebuoy;كلوس أب=Close Up;هيربال إسنس=Herbal Essences;نيفيا;بالموليف=Palmolive;أورال بي=Oral-B;جونسون=Johnson's
+? ماركة حليب أو لبن أو زبادي أو جبن
+المراعي=Almarai;نادك=Nadec;نادا=Nada;الصافي=Al Safi/الصافي دانون;بوك=Puck;كيري=Kiri;البقرة الضاحكة=La Vache qui rit/لافاش كيري;كرافت الجبن=Kraft;نيدو=Nido;لونا=Luna;فيلادلفيا=Philadelphia;السعودية=Saudia Milk;لورباك=Lurpak;أبو قوس=Rainbow/رينبو;أكتيفيا=Activia
+? ماركة منظفات أو أشياء بيت
+تايد=Tide;فيري=Fairy;كلوركس=Clorox;ديتول;أريال=Ariel;فاين=Fine;كومفورت=Comfort;بيرسيل=Persil;داوني=Downy;فلاش=Flash;جيف=Jif;كلينكس=Kleenex;بريل=Pril;لوكس;فيم=Vim;بف باف=Pif Paf;هاربيك=Harpic
+? محل أثاث أو أدوات منزلية أو إلكترونيات في السعودية
+إيكيا=IKEA;جرير=Jarir;إكسترا=eXtra;هوم سنتر=Home Centre;ساكو=SACO;هوم بوكس=Home Box;المطلق=Al Mutlaq;ميداس=Midas;أبيات=Abyat;المنيع=Almanea;فيرجن=Virgin Megastore;دانوب هوم=Danube Home;ميني سو=Miniso;أبو ريالين=Two-riyal shop;بان إمارات=PAN Home;إتش آند إم هوم=H&M Home
+? شركة أفلام أو منصة مشاهدة
+نتفلكس=Netflix;شاهد=Shahid;ديزني=Disney;يوتيوب=YouTube;أمازون برايم=Prime Video;وارنر=Warner Bros;مارفل=Marvel;أبل تي في=Apple TV+;إتش بي أو=HBO;يونيفرسال=Universal;باراماونت=Paramount;بيكسار=Pixar;سوني;كرانشي رول=Crunchyroll;ثمانية=Thmanyah;أو إس إن=OSN;توينتيث سينشري=20th Century;دريم ووركس=DreamWorks
+? شركة ذكاء اصطناعي أو أداة ذكاء اصطناعي
+شات جي بي تي=ChatGPT;جيميناي=Gemini;كلود=Claude;كوبايلت=Copilot;ميدجورني=Midjourney;قروك=Grok;ديب سيك=DeepSeek;بيربلكسيتي=Perplexity;سورا=Sora;ميتا=Meta AI;علام=ALLaM;إنفيديا=NVIDIA;أوبن إيه آي=OpenAI;سيري=Siri;أليكسا=Alexa;إليفن لابس=ElevenLabs;ستيبل ديفيوجن=Stable Diffusion
+? فندق أو سلسلة فنادق
+هيلتون=Hilton;ماريوت=Marriott;فور سيزونز=Four Seasons;شيراتون=Sheraton;ريتز كارلتون=Ritz-Carlton;هوليداي إن=Holiday Inn;موفنبيك=Mövenpick;إنتركونتيننتال=InterContinental;حياة=Hyatt;راديسون=Radisson;نوفوتيل=Novotel;فيرمونت=Fairmont;روتانا=Rotana;أتلانتس=Atlantis;وورلدوف=Waldorf Astoria;سانت ريجيس=St. Regis;دبليو=W Hotels;إيبيس=Ibis;كمبينسكي=Kempinski
+? لعبة أطفال أو ماركة ألعاب أطفال
+ليغو=LEGO/ليقو;باربي=Barbie;هوت ويلز=Hot Wheels;بلاي دو=Play-Doh/صلصال;نيرف=Nerf;لابوبو=Labubu;أونو=UNO;مونوبولي=Monopoly;بلاي موبيل=Playmobil;بيبي ألايف=Baby Alive;ترانسفورمرز=Transformers;بيبليد=Beyblade;تويز آر أص=Toys R Us;فيشر برايس=Fisher-Price;روبيك=Rubik's Cube;فلة=Fulla;بوب مارت=Pop Mart
+? بسكوت أو كيك مغلف
+أوريو=Oreo;أولكر=Ülker;لوتس=Lotus;دايجستف=Digestive;تويكس=Twix;كيت كات=KitKat;بسكوت ماري=Marie biscuits;لوكر=Loacker;تشيبس أهوي=Chips Ahoy;لوزين=L'usine;أمريكانا كيك=Americana Cake;توك=Tuc;نبيل=Nabil;تيفاني=Tiffany;بلفيتا=belVita
+
+// too wide to play (no closed set of answers): the narrower questions replace them
+~ شركة سيارات
+~ ماركة فخمة (أزياء أو شنط أو ساعات)
+? ماركة شنط فخمة
+لويس فيتون=Louis Vuitton/لويس;غوتشي;شانيل;هيرميس=Hermès;ديور;برادا=Prada;إيف سان لوران;بالنسياغا=Balenciaga;فندي=Fendi;بوتيغا=Bottega Veneta;كوتش=Coach;مايكل كورس=Michael Kors;سيلين=Celine;بيربري=Burberry;غويارد=Goyard;فالنتينو=Valentino;لونشان=Longchamp;مونت بلانك=Montblanc;ميو ميو=Miu Miu
+? شركة سيارات يركبونها الأغنياء
+رولز رويس=Rolls-Royce/رولز;فيراري;لمبرجيني;بنتلي=Bentley;مرسيدس;بوغاتي=Bugatti;بورش;رنج روفر=Range Rover/رنج;مايباخ;ماكلارين=McLaren;أستون مارتن=Aston Martin;مازيراتي;لكزس;بي إم دبليو;كاديلاك=Cadillac;لوسيد;تسلا;باجاني;كوينيجسيج=Koenigsegg
+
+// one car question is enough here: this game is restaurants and brands
+? مطعم برجر
+ماكدونالدز;برجر كنج;هرفي;هارديز=Hardee's;شيك شاك=Shake Shack;فايف قايز=Five Guys/فايف جايز;برجرايززر=Burgerizzr/برجريزر;حمبرقيني=Hamburgini/همبرغيني;سيكشن بي=Section-B;سولت=SALT/سالت;وينديز=Wendy's;جوني روكتس=Johnny Rockets
+? مطعم أو سلسلة بيتزا
+بيتزا هت=Pizza Hut;دومينوز=Domino's/دومينوز بيتزا;مايسترو=Maestro Pizza/مايسترو بيتزا;ليتل سيزرز=Little Caesars;بابا جونز=Papa John's;سبارو=Sbarro;كاليفورنيا بيتزا كيتشن=California Pizza Kitchen;راوند تيبل=Round Table Pizza;شاكيز=Shakey's Pizza
+? مطعم مشهور بالدجاج
+البيك;كنتاكي;الطازج=Al Tazaj;بوبايز=Popeyes;تكساس تشيكن=Texas Chicken;ناندوز=Nando's;وينج ستوب=Wingstop/وينق ستوب;دجاج تكا=Chicken Tikka/تشكن تكا;بافلو وايلد وينقز=Buffalo Wild Wings;تشيك فيل إيه=Chick-fil-A
+? محل حلى أو دونات أو آيسكريم
+دانكن;كرسبي كريم=Krispy Kreme;باسكن روبنز=Baskin-Robbins;سينابون=Cinnabon;سعد الدين=Saadeddin/سعد الدين للحلويات;أنوش=Anoosh;باتشي=Patchi;كولد ستون=Cold Stone Creamery;ماربل سلاب=Marble Slab Creamery;هاغن داز=Häagen-Dazs;تشيز كيك فاكتوري=The Cheesecake Factory;جوديفا=Godiva
+? شي تطلبه من مطعم برجر غير البرجر نفسه
+بطاطس;ناجتس=Nuggets/ناقتس;بيبسي أو كولا=Soft drink/كولا/بيبسي/مشروب غازي;حلقات بصل=Onion rings/اونيون رينقز;ميلك شيك=Milkshake;بطاطس بالجبن=Cheese fries/تشيز فرايز;آيسكريم كون;أجنحة دجاج=Chicken wings/وينقز;كول سلو;أصابع موزاريلا=Mozzarella sticks/موزاريلا;صوص زيادة=Extra sauce/صوص;سلطة=Salad;موية=Water/ماء
+? ماركة آيسكريم
+باسكن روبنز;ماغنوم=Magnum/ماجنوم;هاغن داز;كورنيتو=Cornetto;جالكسي;سنكرس;بن آند جيريز=Ben & Jerry's;لندن ديري=London Dairy;إيجلو=Igloo;كيه دي دي=KDD;موفنبيك;أوريو
+? ماركة شاي أو قهوة تشتريها للبيت
+ليبتون=Lipton;نسكافيه=Nescafé;ربيع=Rabea Tea/شاي ربيع;الكبوس=Alkbous Tea/شاي الكبوس;نسبريسو=Nespresso;باجة=Baja;ستاربكس;لافازا=Lavazza;تويننجز=Twinings;أحمد تي=Ahmad Tea/شاي احمد;الوزة=Alwazah Tea/شاي الوزة;إيلي=Illy;الكوزي=Alokozay;دولتشي قوستو=Dolce Gusto
+? ماركة كاتشب أو مايونيز أو صوص
+هاينز=Heinz;قودي=Goody;أمريكان جاردن=American Garden;هيلمانز=Hellmann's;تاباسكو=Tabasco;العلالي=Al Alali;ديل مونتي=Del Monte;لويزيانا=Louisiana Hot Sauce
+? ماركة رز أو تونة أو معلبات
+أبو كاس=Abu Kass/رز ابو كاس;قودي;الوليمة=Al Walimah/رز الوليمة;الشعلان=Al Shalan/رز الشعلان;المهيدب=Al Muhaidib;العلالي;ريو ماري=Rio Mare;كاليفورنيا جاردن=California Garden;ديل مونتي;صن وايت=SunWhite;بنده
+// the 26 December round: more to auction and to name
+? ماركة شعارها حيوان
+لاكوست=Lacoste; بوما=Puma; فيراري=Ferrari; لمبورغيني=Lamborghini; جاكوار=Jaguar; بيجو=Peugeot; رد بول=Red Bull/ريد بول; تويتر=Twitter; موزيلا فايرفوكس=Firefox/فايرفوكس; دولينجو=Duolingo/دولينقو; فورد موستنج=Mustang/موستنج; بورش=Porsche; نستله=Nestle; بنغوين=Penguin; رالف لورين=Ralph Lauren/بولو; هوليستر=Hollister; تريب أدفايزر=TripAdvisor; لونجين=Longines
+? ماركة لونها المعروف أحمر
+كوكاكولا=Coca-Cola/كولا/كوكا; كنتاكي=KFC; نتفلكس=Netflix; يوتيوب=YouTube; ماكدونالدز=McDonald's/ماك; جرير=Jarir; فيراري=Ferrari; هاينز=Heinz; كيت كات=KitKat/كتكات; نينتندو=Nintendo; ليغو=LEGO; كانون=Canon; بيتزا هت=Pizza Hut; كولجيت=Colgate; هواوي=Huawei; تويوتا=Toyota; هاردييز=Hardee's; بينتريست=Pinterest; ليفايز=Levi's; سوبريم=Supreme; أوريدو=Ooredoo
+? ماركة لونها المعروف أزرق
+فيسبوك=Facebook; بيبسي=Pepsi; سامسونج=Samsung; إكيا=IKEA/ايكيا; فورد=Ford; تويتر=Twitter; نيفيا=Nivea; أوريو=Oreo; الراجحي=Al Rajhi; فيزا=Visa; باي بال=PayPal; إنتل=Intel; لينكدإن=LinkedIn; بلايستيشن=PlayStation; فيليبس=Philips; إتش بي=HP; ناسا=NASA; تيليجرام=Telegram/تلجرام; سكايب=Skype; دومينوز=Domino's; بوينغ=Boeing; أمريكان إكسبرس=American Express
